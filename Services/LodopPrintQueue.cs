@@ -29,6 +29,7 @@ public sealed class LodopPrintQueue : IDisposable
     private readonly SemaphoreSlim _signal = new(0);
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _worker;
+    private readonly HashSet<string> _restoredIds = new(StringComparer.Ordinal);
     private int _pending;
 
     public int PendingCount => Volatile.Read(ref _pending);
@@ -58,7 +59,10 @@ public sealed class LodopPrintQueue : IDisposable
         if (_store is not null)
         {
             foreach (var job in _store.Load())
+            {
+                _restoredIds.Add(job.Id);
                 EnqueueInMemory(job, persist: false);
+            }
 
             if (_pending > 0)
                 _log($"Lodop-compat: restored {_pending} persisted print job(s) from disk.");
@@ -114,16 +118,57 @@ public sealed class LodopPrintQueue : IDisposable
             if (!_queue.TryDequeue(out var job))
                 continue;
 
+            if (_store is not null && !ClaimPersisted(job))
+            {
+                Interlocked.Decrement(ref _pending);
+                continue;
+            }
+
             try
             {
                 ProcessJob(job);
             }
+            catch (Exception ex)
+            {
+                // Never let one job end the worker: MZL would answer "queued" and print nothing until restart.
+                _log($"Lodop FAIL [print_failed] '{job.PdfUrl}' — unexpected: {ex.Message}");
+                try { _reportFailure("print_failed", job.PdfUrl, ex.Message); } catch { /* already logged */ }
+            }
             finally
             {
+                // Remove from disk before releasing the claim: see QueueJobClaims.
                 _store?.Remove(job.Id);
+                if (_store is not null)
+                    QueueJobClaims.Release(job.Id);
                 Interlocked.Decrement(ref _pending);
             }
         }
+    }
+
+    /// <summary>
+    /// False when an earlier queue instance (still finishing after Save and Apply) owns this
+    /// job or has already finished it; printing it here would put the same label out twice.
+    /// Only a job read back from disk, or one picked up after this queue was told to stop
+    /// (a newer instance may exist), can have been finished elsewhere, so only those re-read
+    /// the file; a fresh job of a running queue skips that read.
+    /// </summary>
+    private bool ClaimPersisted(LodopQueuedJob job)
+    {
+        if (!QueueJobClaims.TryClaim(job.Id))
+        {
+            _log($"Lodop-compat: job {job.Id} is still being printed by the previous service instance; not printing it again.");
+            return false;
+        }
+
+        // Checked after the claim: Restart cancels this queue before the next one is built.
+        if (!_restoredIds.Contains(job.Id) && !_cts.IsCancellationRequested)
+            return true;
+
+        if (_store!.Load().Any(j => j.Id == job.Id))
+            return true;
+
+        QueueJobClaims.Release(job.Id);
+        return false;
     }
 
     private void Fail(string reason, string pdfUrl, string? detail = null)
@@ -197,7 +242,12 @@ public sealed class LodopPrintQueue : IDisposable
         if (left > 0 || Volatile.Read(ref _pending) > 0)
             _log($"Lodop-compat: stopped with {Math.Max(left, Volatile.Read(ref _pending))} job(s) still persisted on disk.");
 
-        _cts.Dispose();
-        _signal.Dispose();
+        // A worker still downloading/printing finishes its current job on its own (its claim
+        // keeps the next instance off it); only dispose what it no longer uses.
+        if (_worker.IsCompleted)
+        {
+            _cts.Dispose();
+            _signal.Dispose();
+        }
     }
 }

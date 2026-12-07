@@ -15,7 +15,9 @@ public sealed class PrintModel
     // the QUEUE, so a flood of REST calls (or several large PDFs, each holding rendered
     // bitmaps / decoded bytes in memory) can't pile up unbounded background work and
     // exhaust memory. Shared process-wide across every listener.
-    private const int MaxConcurrentJobs = 4;
+    // 5 = the 3 REST sizes + the Lodop queue worker + the 魔方 queue worker, so the two
+    // background queues never squeeze REST callers into "busy" replies.
+    private const int MaxConcurrentJobs = 5;
     private static readonly SemaphoreSlim Admission = new(MaxConcurrentJobs, MaxConcurrentJobs);
 
     /// <summary>
@@ -27,6 +29,16 @@ public sealed class PrintModel
 
     /// <summary>Releases a slot reserved by <see cref="TryBeginJob"/>.</summary>
     public static void EndJob() => Admission.Release();
+
+    /// <summary>
+    /// Runs a print action under the same process-wide gate as <see cref="PrintTo"/>, for
+    /// printers that drive GDI themselves (e.g. CainiaoImagePrinter).
+    /// </summary>
+    public static void RunSerialized(Action print)
+    {
+        lock (PrintGate)
+            print();
+    }
 
     /// <summary>
     /// Prints label data to a specific target. The target is either a Windows printer

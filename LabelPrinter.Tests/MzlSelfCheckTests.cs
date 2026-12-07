@@ -251,6 +251,68 @@ public class MzlSelfCheckRulesTests
         Assert.Equal(CheckStatus.Info, r.Status);
     }
 
+    [Theory]
+    [InlineData("CNPrintTool", true)]
+    [InlineData("CaiNiaoPrintClient", true)]
+    [InlineData("菜鸟打印组件", true)]
+    [InlineData("chrome", false)]
+    [InlineData("", false)]
+    public void IsCainiaoName_spots_the_cainiao_component(string name, bool expected) =>
+        Assert.Equal(expected, MzlSelfCheckRules.IsCainiaoName(name));
+
+    [Fact]
+    public void EvaluateCainiaoService_fails_and_names_the_component_when_it_holds_the_port()
+    {
+        var r = MzlSelfCheckRules.EvaluateCainiaoService(CainiaoServiceState.PortBusy, new[] { "CNPrintTool.exe" });
+        Assert.Equal(CheckStatus.Fail, r.Status);
+        Assert.Contains("CNPrintTool.exe", r.Detail);
+        Assert.Contains("13528", r.Detail);
+        Assert.False(string.IsNullOrWhiteSpace(r.Solution));
+
+        Assert.Equal(CheckStatus.Fail,
+            MzlSelfCheckRules.EvaluateCainiaoService(CainiaoServiceState.PortBusy, Array.Empty<string>()).Status);
+    }
+
+    [Fact]
+    public void EvaluateCainiaoService_ok_when_listening_and_warns_if_the_component_still_runs()
+    {
+        Assert.Equal(CheckStatus.Ok,
+            MzlSelfCheckRules.EvaluateCainiaoService(CainiaoServiceState.Listening, Array.Empty<string>()).Status);
+        Assert.Equal(CheckStatus.Warn,
+            MzlSelfCheckRules.EvaluateCainiaoService(CainiaoServiceState.Listening, new[] { "CNPrintTool.exe" }).Status);
+        Assert.Equal(CheckStatus.Info,
+            MzlSelfCheckRules.EvaluateCainiaoService(CainiaoServiceState.Disabled, Array.Empty<string>()).Status);
+    }
+
+    [Fact]
+    public void EvaluateCainiaoService_explains_why_it_is_off_and_reports_non_port_failures()
+    {
+        var off = MzlSelfCheckRules.EvaluateCainiaoService(CainiaoServiceState.Disabled, new[] { "菜鸟打印组件" });
+        Assert.Equal(CheckStatus.Info, off.Status);
+        Assert.Contains("菜鸟打印组件", off.Detail);
+
+        var failed = MzlSelfCheckRules.EvaluateCainiaoService(CainiaoServiceState.Failed, Array.Empty<string>(), "Access is denied (code 5)");
+        Assert.Equal(CheckStatus.Fail, failed.Status);
+        Assert.Contains("code 5", failed.Detail);
+    }
+
+    [Fact]
+    public void EvaluateCainiaoRequests_tells_none_from_connected_from_printed()
+    {
+        Assert.Equal(CheckStatus.Info, MzlSelfCheckRules.EvaluateCainiaoRequests(null).Status);
+
+        var none = new CainiaoRequestSnapshot(0, new Dictionary<string, int>(), null, null);
+        Assert.Equal(CheckStatus.Warn, MzlSelfCheckRules.EvaluateCainiaoRequests(none).Status);
+
+        var connected = new CainiaoRequestSnapshot(2, new Dictionary<string, int> { ["getPrinters"] = 2 }, DateTime.Now, "http://b.fbdshipping.com");
+        Assert.Equal(CheckStatus.Info, MzlSelfCheckRules.EvaluateCainiaoRequests(connected).Status);
+
+        var printed = new CainiaoRequestSnapshot(3, new Dictionary<string, int> { ["getPrinters"] = 1, ["print"] = 2 }, DateTime.Now, "http://b.fbdshipping.com");
+        var r = MzlSelfCheckRules.EvaluateCainiaoRequests(printed);
+        Assert.Equal(CheckStatus.Ok, r.Status);
+        Assert.Contains("b.fbdshipping.com", r.Detail);
+    }
+
     [Fact]
     public void EvaluateRequestStats_warns_when_the_browser_never_reached_us()
     {

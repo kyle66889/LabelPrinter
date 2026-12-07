@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace LabelPrinter.Services;
 
 public sealed record LodopQueuedJob(string Id, string PdfUrl, int Port);
@@ -7,80 +5,22 @@ public sealed record LodopQueuedJob(string Id, string PdfUrl, int Port);
 /// <summary>
 /// Durable FIFO list of Lodop print jobs under logs/lodop-print-queue.json so a
 /// restart/crash can resume work that already returned 200 Queued to the browser.
+/// Backed by <see cref="JsonListFile{T}"/> (same JSON array format as before): one lock per
+/// file shared by every instance, and a retried File.Move, so a concurrent reader can no
+/// longer make a "remove" silently fail and leave a printed job on disk to print again.
 /// </summary>
 public sealed class LodopQueueStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private readonly JsonListFile<LodopQueuedJob> _file;
 
-    private readonly string _path;
-    private readonly object _gate = new();
-
-    public LodopQueueStore(string path) => _path = path;
+    public LodopQueueStore(string path) => _file = new JsonListFile<LodopQueuedJob>(path);
 
     public static string DefaultPath =>
         Path.Combine(AppContext.BaseDirectory, "logs", "lodop-print-queue.json");
 
-    public IReadOnlyList<LodopQueuedJob> Load()
-    {
-        lock (_gate)
-            return ReadUnlocked();
-    }
+    public IReadOnlyList<LodopQueuedJob> Load() => _file.Load();
 
-    public void Add(LodopQueuedJob job)
-    {
-        lock (_gate)
-        {
-            var list = ReadUnlocked();
-            list.Add(job);
-            WriteUnlocked(list);
-        }
-    }
+    public void Add(LodopQueuedJob job) => _file.Add(job);
 
-    public void Remove(string id)
-    {
-        lock (_gate)
-        {
-            var list = ReadUnlocked();
-            list.RemoveAll(j => j.Id == id);
-            WriteUnlocked(list);
-        }
-    }
-
-    private List<LodopQueuedJob> ReadUnlocked()
-    {
-        try
-        {
-            if (!File.Exists(_path))
-                return new List<LodopQueuedJob>();
-
-            var json = File.ReadAllText(_path);
-            if (string.IsNullOrWhiteSpace(json))
-                return new List<LodopQueuedJob>();
-
-            return JsonSerializer.Deserialize<List<LodopQueuedJob>>(json, JsonOptions)
-                   ?? new List<LodopQueuedJob>();
-        }
-        catch
-        {
-            return new List<LodopQueuedJob>();
-        }
-    }
-
-    private void WriteUnlocked(List<LodopQueuedJob> jobs)
-    {
-        try
-        {
-            var dir = Path.GetDirectoryName(_path);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            var tmp = _path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(jobs, JsonOptions));
-            File.Move(tmp, _path, overwrite: true);
-        }
-        catch
-        {
-            // Persistence is best-effort; queue still works in memory.
-        }
-    }
+    public void Remove(string id) => _file.RemoveAll(j => j.Id == id);
 }

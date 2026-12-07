@@ -198,6 +198,59 @@ public static class MzlSelfCheckRules
                 stats.LastLocalTime?.ToString("yyyy-MM-dd HH:mm:ss") ?? "-",
                 stats.LastSource ?? "-"));
     }
+
+    /// <summary>
+    /// A Cainiao print component process, installed-program or auto-start name (it is the usual
+    /// squatter on 13528).
+    /// </summary>
+    public static bool IsCainiaoName(string? name) =>
+        !string.IsNullOrEmpty(name)
+        && (name.Contains("cainiao", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("菜鸟", StringComparison.Ordinal)
+            || name.StartsWith("CNPrint", StringComparison.OrdinalIgnoreCase));
+
+    /// <param name="cainiaoProcesses">Cainiao component processes / installed programs found on this PC.</param>
+    /// <param name="bindError">The listener's bind error, shown for <see cref="CainiaoServiceState.Failed"/>.</param>
+    public static CheckResult EvaluateCainiaoService(
+        CainiaoServiceState state, IReadOnlyCollection<string> cainiaoProcesses, string? bindError = null)
+    {
+        var title = L.F("sc.mf.title", CainiaoCompatListener.DefaultPort);
+        var names = string.Join(", ", cainiaoProcesses);
+        return state switch
+        {
+            CainiaoServiceState.Disabled when cainiaoProcesses.Count > 0 =>
+                new CheckResult(CheckStatus.Info, title, L.F("sc.mf.off.cainiao", names), L.T("sc.mf.off.cainiao.fix")),
+            CainiaoServiceState.Disabled =>
+                new CheckResult(CheckStatus.Info, title, L.T("sc.mf.off"), L.T("sc.mf.off.fix")),
+            CainiaoServiceState.Failed =>
+                new CheckResult(CheckStatus.Fail, title, L.F("sc.mf.failed", bindError ?? "?"), L.T("sc.mf.failed.fix")),
+            CainiaoServiceState.PortBusy => new CheckResult(
+                CheckStatus.Fail, title,
+                cainiaoProcesses.Count > 0
+                    ? L.F("sc.mf.busy.cainiao", CainiaoCompatListener.DefaultPort, names)
+                    : L.F("sc.mf.busy", CainiaoCompatListener.DefaultPort),
+                L.T("sc.mf.busy.fix")),
+            _ when cainiaoProcesses.Count > 0 =>
+                new CheckResult(CheckStatus.Warn, title, L.F("sc.mf.cainiaoAlso", names), L.T("sc.mf.busy.fix")),
+            _ => new CheckResult(CheckStatus.Ok, title, L.F("sc.mf.ok", CainiaoCompatListener.DefaultPort)),
+        };
+    }
+
+    public static CheckResult EvaluateCainiaoRequests(CainiaoRequestSnapshot? stats)
+    {
+        var title = L.T("sc.mfreq.title");
+        if (stats is null)
+            return new CheckResult(CheckStatus.Info, title, L.T("sc.mf.off"));
+        if (stats.Total == 0)
+            return new CheckResult(CheckStatus.Warn, title, L.T("sc.mfreq.none"), L.T("sc.mfreq.none.fix"));
+
+        var prints = stats.ByCommand.TryGetValue("print", out var n) ? n : 0;
+        var last = stats.LastAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "-";
+        var origin = stats.LastOrigin ?? "-";
+        return prints == 0
+            ? new CheckResult(CheckStatus.Info, title, L.F("sc.mfreq.connected", stats.Total, last, origin))
+            : new CheckResult(CheckStatus.Ok, title, L.F("sc.mfreq.ok", prints, last, origin));
+    }
 }
 
 /// <summary>
@@ -250,10 +303,16 @@ public sealed class MzlSelfCheck
 
         Add(CheckPolicyWritable());
         Add(MzlSelfCheckRules.EvaluateRequestStats(_host.LodopRequestStats));
+        Add(MzlSelfCheckRules.EvaluateCainiaoService(
+            _host.CainiaoState, CainiaoComponentDetector.Find(), _host.CainiaoBindError));
+        Add(MzlSelfCheckRules.EvaluateCainiaoRequests(_host.CainiaoRequestStats));
         return results;
     }
 
-    private static List<string> FindClodopProcesses()
+    private static List<string> FindClodopProcesses() =>
+        FindProcesses(n => n.StartsWith("CLodop", StringComparison.OrdinalIgnoreCase));
+
+    private static List<string> FindProcesses(Func<string, bool> match)
     {
         var found = new List<string>();
         foreach (var p in System.Diagnostics.Process.GetProcesses())
@@ -262,7 +321,7 @@ public sealed class MzlSelfCheck
             {
                 try
                 {
-                    if (p.ProcessName.StartsWith("CLodop", StringComparison.OrdinalIgnoreCase))
+                    if (match(p.ProcessName))
                         found.Add(p.ProcessName + ".exe");
                 }
                 catch

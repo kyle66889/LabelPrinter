@@ -24,6 +24,10 @@ public static class BrowserLocalAccessPolicy
         "https://fbd.shipswithus.com:*",
         "http://[*.]shipswithus.com:*",
         "https://[*.]shipswithus.com:*",
+        // 魔方 (b.fbdshipping.com) talks to the Cainiao-compatible ws://localhost:13528
+        "http://b.fbdshipping.com",
+        "http://[*.]fbdshipping.com:*",
+        "https://[*.]fbdshipping.com:*",
         "http://localhost:*",
         "http://127.0.0.1:*",
     ];

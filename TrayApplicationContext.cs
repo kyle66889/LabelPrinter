@@ -25,11 +25,15 @@ public sealed class TrayApplicationContext : ApplicationContext
         _trayIcon.DoubleClick += (_, _) => ShowSettings();
 
         UpdateTrayText();
-        _trayIcon.ShowBalloonTip(
-            3000,
-            L.T("tray.balloon.title"),
-            L.T("tray.balloon.started"),
-            ToolTipIcon.Info);
+        // CainiaoAutoOffReason is only set on the start that decided the default, so this shows once.
+        if (_config.CainiaoAutoOffReason is { } cainiao)
+            _trayIcon.ShowBalloonTip(10000, L.T("tray.balloon.title"), L.F("tray.balloon.mofangOffCainiao", cainiao), ToolTipIcon.Warning);
+        else
+            _trayIcon.ShowBalloonTip(
+                3000,
+                L.T("tray.balloon.title"),
+                L.T("tray.balloon.started"),
+                ToolTipIcon.Info);
 
         L.LanguageChanged += () =>
         {
@@ -38,7 +42,11 @@ public sealed class TrayApplicationContext : ApplicationContext
         };
 
         var timer = new System.Windows.Forms.Timer { Interval = 2000 };
-        timer.Tick += (_, _) => UpdateTrayText();
+        timer.Tick += (_, _) =>
+        {
+            UpdateTrayText();
+            ShowPendingFailureBalloon();
+        };
         timer.Start();
     }
 
@@ -106,14 +114,46 @@ public sealed class TrayApplicationContext : ApplicationContext
         _trayIcon.ShowBalloonTip(2000, L.T("tray.text"), L.T("tray.balloon.reconnected"), ToolTipIcon.Info);
     }
 
-    private void OnLogMessage(string message) => FileLog.Write(message);
+    // 魔方 closes its socket before a print finishes and never sees the result, so a failed
+    // label would go unnoticed. Log lines arrive on worker threads; the UI timer shows the balloon.
+    private int _pendingMofangFailures;
+
+    private void OnLogMessage(string message)
+    {
+        FileLog.Write(message);
+        if (message.StartsWith("魔方 FAIL", StringComparison.Ordinal))
+            Interlocked.Increment(ref _pendingMofangFailures);
+    }
+
+    // At most one balloon per 30 s: a failure burst (e.g. network down mid-batch) shows one
+    // balloon with the running count instead of one every timer tick.
+    private static readonly TimeSpan BalloonInterval = TimeSpan.FromSeconds(30);
+    private DateTime _lastFailureBalloon = DateTime.MinValue;
+
+    private void ShowPendingFailureBalloon()
+    {
+        if (Volatile.Read(ref _pendingMofangFailures) == 0 || DateTime.UtcNow - _lastFailureBalloon < BalloonInterval)
+            return;
+
+        var count = Interlocked.Exchange(ref _pendingMofangFailures, 0);
+        if (count == 0)
+            return;
+        _lastFailureBalloon = DateTime.UtcNow;
+        _trayIcon.ShowBalloonTip(5000, L.T("tray.balloon.title"), L.F("tray.balloon.mofangFailed", count), ToolTipIcon.Warning);
+    }
 
     private void UpdateTrayText()
     {
-        var ws = !_config.EnableWebSocket
-            ? L.T("tray.ws.disabled")
-            : _host.IsWebSocketConnected ? L.T("tray.ws.on") : L.T("tray.ws.off");
-        _trayIcon.Text = $"{L.T("tray.text")} | WS:{ws}";
+        var mofang = _host.CainiaoState switch
+        {
+            CainiaoServiceState.Listening => L.T("tray.mofang.on"),
+            CainiaoServiceState.PortBusy => L.T("tray.mofang.busy"),
+            CainiaoServiceState.Failed => L.T("tray.mofang.failed"),
+            _ => L.T("tray.mofang.off")
+        };
+        // NotifyIcon.Text is limited to 127 characters.
+        var text = $"{L.T("tray.text")} | {L.T("tray.mofang")}:{mofang}";
+        _trayIcon.Text = text.Length <= 127 ? text : text[..127];
     }
 
     protected override void ExitThreadCore()
