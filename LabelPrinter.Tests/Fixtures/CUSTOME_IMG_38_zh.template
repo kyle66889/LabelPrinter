@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page
+        xmlns="http://cloudprint.cainiao.com/print"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://cloudprint.cainiao.com/print http://cloudprint-docs-resource.oss-cn-shanghai.aliyuncs.com/lpml_schema.xsd"
+        xmlns:editor="http://cloudprint.cainiao.com/schema/editor"
+        width="<%=_data.autoWidth%>" height="<%=_data.autoHeight%>"   >
+		<header height="0" >
+		</header>
+		<layout 
+            editor:_for_="1528523551728913"
+            
+            id="1528523551729961" width="<%=_data.autoWidth%>" height="<%=_data.autoHeight%>" left="0" top="0"  style="zIndex:1;"><image src="<%=_data.imgSrc%>"  allowFailure="false" />
+		</layout>
+		<footer height="0" >
+		</footer>
+</page>

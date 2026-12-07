@@ -34,7 +34,11 @@ public static class L
     {
         ["title"] = ("Label Printer Service - 设置", "Label Printer Service - Settings"),
         ["host"] = ("本机地址", "Local address"),
-        ["websocket"] = ("WebSocket:", "WebSocket:"),
+        ["mofang.label"] = ("魔方兼容:", "魔方 Support:"),
+        ["mofang.printPreviews"] = ("预览直接打印", "Auto-print"),
+        ["mofang.printPreviews.tip"] = (
+            "魔方一票一件发来的是\"预览\"命令。勾选：直接出纸，弹出的窗口显示已发送并自动关闭；不勾：只弹出预览，点页面上的\"打印\"按钮才出纸。",
+            "魔方 一票一件 sends labels as \"preview\". Ticked: print right away; the popup confirms and closes. Unticked: only show the preview, print with its Print button."),
         ["enable"] = ("启用", "Enable"),
         ["col.default"] = ("默认", "Default"),
         ["col.size"] = ("尺寸", "Size"),
@@ -74,17 +78,34 @@ public static class L
         ["fail.print_failed"] = ("打印失败", "Print failed"),
         ["fail.discarded_on_stop"] = ("服务停止时被丢弃", "Discarded when service stopped"),
         ["fail.queue_full"] = ("队列已满被拒绝", "Rejected — queue full"),
+        ["fail.bad_command"] = ("魔方命令无法识别", "Unrecognised 魔方 command"),
+        ["fail.template_fetch_failed"] = ("下载魔方模板失败", "Failed to fetch 魔方 template"),
+        ["fail.template_unsupported"] = ("魔方模板不支持", "Unsupported 魔方 template"),
+        ["fail.image_fetch_failed"] = ("下载面单图片失败", "Failed to fetch label image"),
+        ["fail.source.cainiao"] = ("[魔方] ", "[魔方] "),
+        ["msg.mofangNotRunning"] = ("魔方兼容服务未运行，无法重新打印魔方的记录。请先在上方启用并保存。", "The 魔方 compatibility service isn't running — enable and save it above first."),
+        ["msg.mofangNoPrinter"] = ("请先为魔方兼容选择打印机。", "Choose a printer for 魔方 Support first."),
+        ["msg.mofangPortBusy"] = (
+            "无法启动魔方兼容服务：13528 端口被其他程序占用（多半是菜鸟打印组件）。请先卸载菜鸟打印组件或关掉它的开机自启，再测试。",
+            "Can't start 魔方 Support: port 13528 is used by another program (most likely the Cainiao print component). Uninstall it or stop it from auto-starting, then test again."),
+        ["msg.mofangTestOk"] = ("测试成功：样张（4x6）已打印到 {0}。", "Test OK: the 4x6 sample printed on {0}."),
+        ["msg.mofangTestFailed"] = ("测试失败：{0}。详情见运行日志和失败日志。", "Test failed: {0}. See the run log and failed jobs for details."),
+        ["msg.mofangTestPending"] = ("样张已送出，但 90 秒内没有打印结果。请看运行日志和失败日志。", "The sample was sent but no print result arrived within 90 s. Check the run log and failed jobs."),
 
         ["tray.text"] = ("Label Printer", "Label Printer"),
-        ["tray.ws.on"] = ("已连接", "connected"),
-        ["tray.ws.off"] = ("未连接", "disconnected"),
-        ["tray.ws.disabled"] = ("off", "off"),
+        ["tray.mofang"] = ("魔方", "魔方"),
+        ["tray.mofang.on"] = ("监听中", "on"),
+        ["tray.mofang.off"] = ("未启用", "off"),
+        ["tray.mofang.busy"] = ("端口被占", "port busy"),
+        ["tray.mofang.failed"] = ("启动失败", "failed to start"),
         ["tray.menu.settings"] = ("设置...", "Settings..."),
-        ["tray.menu.reconnect"] = ("重新连接", "Reconnect"),
+        ["tray.menu.reconnect"] = ("重启服务", "Restart services"),
         ["tray.menu.exit"] = ("退出", "Exit"),
         ["tray.balloon.title"] = ("Label Printer Service", "Label Printer Service"),
         ["tray.balloon.started"] = ("已在系统托盘运行。双击图标可打开设置。", "Running in the system tray. Double-click the icon to open settings."),
-        ["tray.balloon.reconnected"] = ("已重新连接。", "Reconnected."),
+        ["tray.balloon.reconnected"] = ("已重启服务。", "Services restarted."),
+        ["tray.balloon.mofangOffCainiao"] = ("魔方打印未启用：本机装有菜鸟打印组件（{0}）。这台电脑要打魔方面单，请先卸载菜鸟打印组件，再在设置里勾选「魔方兼容」并保存。", "魔方 printing is off: the Cainiao print component is installed ({0}). To print 魔方 labels here, uninstall it, then tick 魔方 in Settings and Save."),
+        ["tray.balloon.mofangFailed"] = ("魔方有 {0} 张面单没打出来，请打开设置查看「失败日志」并重新打印。", "{0} 魔方 label(s) failed to print — open Settings > Failed Jobs to reprint."),
 
         ["app.alreadyRunning"] = ("Label Printer 已在运行，请查看系统托盘（任务栏右下角 ^）。", "Label Printer is already running — check the system tray (bottom-right corner ^)."),
 
@@ -241,6 +262,32 @@ public static class L
             "点一次打印后重新自检；仍没有：在 MZL 页面按 F12 → Console 看 lodop_print 报错（blocked 表示被浏览器拦截）。",
             "Click print once and re-run; if still none, press F12 -> Console on the MZL page and look for lodop_print errors (\"blocked\" means the browser stopped it)."),
         ["sc.req.ok"] = ("已收到 {0} 次打印请求（最近 {1}，来自 {2}）", "Received {0} print request(s) (latest {1}, from {2})"),
+
+        ["sc.mf.title"] = ("魔方打印服务（端口 {0}）", "魔方 print service (port {0})"),
+        ["sc.mf.off"] = ("魔方兼容未启用", "魔方 support is turned off"),
+        ["sc.mf.off.cainiao"] = ("魔方兼容未启用：本机装有菜鸟打印组件（{0}），端口 13528 留给它", "魔方 support is off: this PC has the Cainiao print component ({0}), so port 13528 is left to it"),
+        ["sc.mf.off.cainiao.fix"] = (
+            "这台电脑如果只给魔方打印：卸载菜鸟打印组件，再在设置里勾选\"魔方兼容\"并保存。\n如果还要给其他平台打菜鸟面单：保持现状，魔方继续用菜鸟组件。",
+            "If this PC only prints for 魔方: uninstall the Cainiao print component, then tick \"魔方 Support\" in Settings and save.\nIf it also prints Cainiao waybills for other platforms: leave it as is; 魔方 keeps using the component."),
+        ["sc.mf.failed"] = ("魔方服务没能启动：{0}", "The 魔方 service could not start: {0}"),
+        ["sc.mf.failed.fix"] = (
+            "这不是端口被占。看运行日志里 魔方-compat 那一行；公司电脑可能限制程序监听端口，请让 IT 检查（netsh http show urlacl）。处理后点托盘\"重启服务\"。",
+            "This is not a busy port. See the 魔方-compat line in the run log; a managed PC may stop programs from listening on ports — ask IT to check (netsh http show urlacl). Then click \"Restart services\" in the tray."),
+        ["sc.mf.off.fix"] = ("要用魔方打印：打开设置，勾选\"魔方兼容\"，选好打印机，保存。", "To print from 魔方: open Settings, tick \"魔方 Support\", pick a printer and save."),
+        ["sc.mf.ok"] = ("本程序正在监听 ws://localhost:{0}，魔方会连到这里", "This app is listening on ws://localhost:{0}; 魔方 connects here"),
+        ["sc.mf.busy"] = ("端口 {0} 被其他程序占用，魔方连不到本程序", "Port {0} is taken by another program, so 魔方 cannot reach this app"),
+        ["sc.mf.busy.cainiao"] = ("端口 {0} 被菜鸟打印组件占用（{1}），魔方连到的是它而不是本程序", "Port {0} is held by the Cainiao print component ({1}), so 魔方 talks to it instead of this app"),
+        ["sc.mf.cainiaoAlso"] = ("菜鸟打印组件也在运行（{0}）。现在端口在本程序手里，但下次开机它可能先抢走", "The Cainiao print component is also running ({0}). This app holds the port now, but the component may grab it first after the next restart"),
+        ["sc.mf.busy.fix"] = (
+            "1) 右下角托盘找到菜鸟打印组件，右键退出。\n2) 控制面板 → 程序和功能，卸载\"菜鸟打印组件\"（或至少关掉它的开机自启）。\n3) 本程序托盘菜单点\"重启服务\"，再点齿轮重新自检。",
+            "1) Find the Cainiao print component in the tray and quit it.\n2) Control Panel -> Programs and Features: uninstall the Cainiao print component (or at least turn off its auto-start).\n3) In this app's tray menu click \"Restart services\", then re-run the self-check."),
+        ["sc.mfreq.title"] = ("魔方请求", "魔方 requests"),
+        ["sc.mfreq.none"] = ("自程序启动以来，魔方页面还没有连过来", "The 魔方 page has not connected since this app started"),
+        ["sc.mfreq.none.fix"] = (
+            "1) 打开魔方的一票一件页面，按 F5 刷新，再点齿轮重新自检。\n2) 仍为 0：浏览器拦截了 ws://localhost:13528。看上面的浏览器几项；在魔方页面按 F12 → Console，找 13528 / blocked 报错。",
+            "1) Open 魔方's 一票一件 page, refresh it (F5), then re-run the self-check.\n2) Still zero: the browser is blocking ws://localhost:13528 — see the browser checks above; on the 魔方 page press F12 -> Console and look for 13528 / blocked errors."),
+        ["sc.mfreq.connected"] = ("魔方已连上（{0} 次命令，最近 {1}，来自 {2}），还没有打印命令", "魔方 has connected ({0} command(s), latest {1}, from {2}) but has not sent a print yet"),
+        ["sc.mfreq.ok"] = ("已收到 {0} 次魔方打印命令（最近 {1}，来自 {2}）", "Received {0} 魔方 print command(s) (latest {1}, from {2})"),
     };
 
     public static string T(string key) =>

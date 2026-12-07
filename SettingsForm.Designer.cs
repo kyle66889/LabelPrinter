@@ -15,9 +15,13 @@ partial class SettingsForm
     private void InitializeComponent()
     {
         lblHost = new Label();
-        lblWsUrl = new Label();
-        txtWsUrl = new TextBox();
-        chkEnableWebSocket = new CheckBox();
+        lblMofang = new Label();
+        chkMofangEnabled = new CheckBox();
+        lblMofangPrinter = new Label();
+        cboMofangPrinter = new ComboBox();
+        lblMofangUrl = new Label();
+        btnMofangTest = new Button();
+        chkMofangPrintPreviews = new CheckBox();
         lblLanguage = new Label();
         cboLanguage = new ComboBox();
         tlpFormats = new TableLayoutPanel();
@@ -45,25 +49,37 @@ partial class SettingsForm
         lblHost.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
         lblHost.Text = "本机地址: ...";
         //
-        // lblWsUrl
+        // 魔方兼容 row (replaces the removed RMA WebSocket client row). X positions are
+        // re-flowed in SettingsForm.LayoutMofangRow() whenever the language changes.
         //
-        lblWsUrl.AutoSize = true;
-        lblWsUrl.Location = new Point(16, 46);
-        lblWsUrl.Text = "WebSocket:";
-        //
-        // txtWsUrl
-        //
-        txtWsUrl.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        txtWsUrl.Location = new Point(170, 42);
-        txtWsUrl.Size = new Size(620, 23);
-        //
-        // chkEnableWebSocket
-        //
-        chkEnableWebSocket.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-        chkEnableWebSocket.AutoSize = true;
-        chkEnableWebSocket.Location = new Point(110, 44);
-        chkEnableWebSocket.Text = "启用";
-        chkEnableWebSocket.CheckedChanged += (_, _) => txtWsUrl.Enabled = chkEnableWebSocket.Checked;
+        lblMofang.AutoSize = true;
+        lblMofang.Location = new Point(16, 46);
+        lblMofang.Text = "魔方兼容:";
+        chkMofangEnabled.AutoSize = true;
+        chkMofangEnabled.Location = new Point(110, 44);
+        chkMofangEnabled.Text = "启用";
+        lblMofangPrinter.AutoSize = true;
+        lblMofangPrinter.Location = new Point(180, 46);
+        lblMofangPrinter.Text = "打印机:";
+        cboMofangPrinter.DropDownStyle = ComboBoxStyle.DropDownList;
+        cboMofangPrinter.Location = new Point(240, 42);
+        cboMofangPrinter.Size = new Size(260, 23);
+        cboMofangPrinter.DropDownWidth = 320;
+        lblMofangUrl.AutoSize = true;
+        lblMofangUrl.ForeColor = SystemColors.GrayText;
+        lblMofangUrl.Location = new Point(510, 46);
+        lblMofangUrl.Text = "ws://localhost:13528";
+        btnMofangTest.AutoSize = false;
+        btnMofangTest.Font = new Font("Segoe UI", 8F);
+        btnMofangTest.Location = new Point(680, 40);
+        btnMofangTest.Size = new Size(72, 26);
+        btnMofangTest.Padding = new Padding(8, 0, 8, 0);
+        btnMofangTest.UseVisualStyleBackColor = true;
+        btnMofangTest.Text = "测试";
+        btnMofangTest.Click += BtnMofangTest_Click;
+        chkMofangPrintPreviews.AutoSize = true;
+        chkMofangPrintPreviews.Location = new Point(762, 44);
+        chkMofangPrintPreviews.Text = "预览直接打印";
         //
         // lblLanguage
         //
@@ -228,9 +244,13 @@ partial class SettingsForm
         Controls.Add(btnSelfCheck);
         Controls.Add(cboLanguage);
         Controls.Add(lblLanguage);
-        Controls.Add(chkEnableWebSocket);
-        Controls.Add(txtWsUrl);
-        Controls.Add(lblWsUrl);
+        Controls.Add(btnMofangTest);
+        Controls.Add(chkMofangPrintPreviews);
+        Controls.Add(lblMofangUrl);
+        Controls.Add(cboMofangPrinter);
+        Controls.Add(lblMofangPrinter);
+        Controls.Add(chkMofangEnabled);
+        Controls.Add(lblMofang);
         Controls.Add(lblHost);
         MinimumSize = new Size(900, 530);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -243,9 +263,13 @@ partial class SettingsForm
     }
 
     private Label lblHost;
-    private Label lblWsUrl;
-    private TextBox txtWsUrl;
-    private CheckBox chkEnableWebSocket;
+    private Label lblMofang;
+    private CheckBox chkMofangEnabled;
+    private Label lblMofangPrinter;
+    private ComboBox cboMofangPrinter;
+    private Label lblMofangUrl;
+    private Button btnMofangTest;
+    private CheckBox chkMofangPrintPreviews;
     private Label lblLanguage;
     private ComboBox cboLanguage;
     private TableLayoutPanel tlpFormats;

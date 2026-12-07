@@ -3,7 +3,14 @@ using System.Text.Json;
 
 namespace LabelPrinter.Services;
 
-public sealed record LodopFailedJob(string Id, string Reason, string PdfUrl, string? Detail, string Timestamp);
+/// <param name="Source">null = MZL/Lodop (files written before v1.2.0 have none); "cainiao" = 魔方.</param>
+/// <param name="Payload">魔方 only: the raw print command, re-sent over ws://localhost:13528 on retry.</param>
+public sealed record LodopFailedJob(
+    string Id, string Reason, string PdfUrl, string? Detail, string Timestamp,
+    string? Source = null, string? Payload = null)
+{
+    public bool IsCainiao => string.Equals(Source, LodopFailureReport.SourceCainiao, StringComparison.Ordinal);
+}
 
 public static class LodopFailedJobExtensions
 {

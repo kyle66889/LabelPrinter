@@ -36,6 +36,68 @@ public class AppConfigTests
     }
 
     [Fact]
+    public void FirstRunDefaults_enable_mofang_compat_with_the_same_printer_as_mzl()
+    {
+        var config = AppConfig.CreateFirstRunDefaults(new[] { "OneNote", "BIXOLON XD3-40d - BPL-Z" });
+
+        Assert.True(config.CainiaoCompat.Enabled);
+        Assert.Equal("BIXOLON XD3-40d - BPL-Z", config.CainiaoCompat.PrinterName);
+    }
+
+    [Fact]
+    public void Mofang_compat_stays_off_when_a_real_Cainiao_component_is_installed()
+    {
+        var config = AppConfig.CreateFirstRunDefaults(new[] { "BIXOLON XD3" }, new[] { "菜鸟打印组件" });
+
+        Assert.False(config.CainiaoCompat.Enabled);
+        Assert.Contains("菜鸟打印组件", config.CainiaoAutoOffReason);
+        Assert.True(config.LodopCompat.Enabled); // MZL is unaffected
+    }
+
+    [Fact]
+    public void ApplyCainiaoDefault_turns_it_on_when_no_component_is_found()
+    {
+        var config = new AppConfig { CainiaoCompat = new CainiaoCompatConfig { Enabled = false } };
+
+        config.ApplyCainiaoDefault(Array.Empty<string>());
+
+        Assert.True(config.CainiaoCompat.Enabled);
+        Assert.Null(config.CainiaoAutoOffReason);
+    }
+
+    [Fact]
+    public void EnsureCainiaoPrinterIfEmpty_prefers_the_mzl_printer_on_upgrade()
+    {
+        // An upgraded appsettings.json has no CainiaoCompat section, so the name binds empty.
+        var config = new AppConfig
+        {
+            LodopCompat = new LodopCompatConfig { Enabled = true, PrinterName = "MZL Printer" }
+        };
+
+        Assert.True(config.EnsureCainiaoPrinterIfEmpty(new[] { "BIXOLON X" }));
+        Assert.Equal("MZL Printer", config.CainiaoCompat.PrinterName);
+    }
+
+    [Fact]
+    public void EnsureCainiaoPrinterIfEmpty_keeps_an_existing_name_and_falls_back_to_the_pick()
+    {
+        var config = new AppConfig { CainiaoCompat = new CainiaoCompatConfig { PrinterName = "Keep Me" } };
+        Assert.False(config.EnsureCainiaoPrinterIfEmpty(new[] { "BIXOLON X" }));
+        Assert.Equal("Keep Me", config.CainiaoCompat.PrinterName);
+
+        var blank = new AppConfig();
+        Assert.True(blank.EnsureCainiaoPrinterIfEmpty(new[] { "Fax", "BIXOLON X" }));
+        Assert.Equal("BIXOLON X", blank.CainiaoCompat.PrinterName);
+    }
+
+    [Fact]
+    public void CainiaoCompat_defaults_to_enabled()
+    {
+        Assert.True(new AppConfig().CainiaoCompat.Enabled);
+        Assert.True(new AppConfig().CainiaoCompat.PrintPreviews); // 一票一件 sends previews; print them
+    }
+
+    [Fact]
     public void PickDefaultLodopPrinterName_falls_back_to_first_when_no_bixolon()
     {
         Assert.Equal("OneNote", AppConfig.PickDefaultLodopPrinterName(new[] { "OneNote", "Fax" }));
@@ -97,30 +159,6 @@ public class AppConfigTests
 
         Assert.Single(config.LabelFormats);
         Assert.Equal("Existing", config.LabelFormats[0].PrinterName);
-    }
-
-    [Fact]
-    public void FindFormatByAlias_matches_enabled_format_case_insensitively()
-    {
-        var config = new AppConfig { LabelFormats = AppConfig.CreateDefaultFormats() };
-        config.LabelFormats[2].Enabled = true;
-
-        var match = config.FindFormatByAlias("4X6");
-
-        Assert.NotNull(match);
-        Assert.Equal("4x6", match!.Size);
-    }
-
-    [Fact]
-    public void FindFormatByAlias_returns_null_for_missing_or_disabled()
-    {
-        var config = new AppConfig { LabelFormats = AppConfig.CreateDefaultFormats() };
-        config.LabelFormats.ForEach(f => f.Enabled = false);
-
-        Assert.Null(config.FindFormatByAlias(null));
-        Assert.Null(config.FindFormatByAlias(""));
-        Assert.Null(config.FindFormatByAlias("nope"));
-        Assert.Null(config.FindFormatByAlias("4x6")); // disabled
     }
 
     [Fact]

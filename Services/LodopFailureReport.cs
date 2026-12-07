@@ -42,10 +42,23 @@ public static class LodopFailureReport
         return trimmed;
     }
 
+    /// <summary>Source tag for failures from the 魔方/Cainiao-compat path.</summary>
+    public const string SourceCainiao = "cainiao";
+
     public static void Record(string reason, string pdfUrl, string? detail = null) =>
         Record(Path.Combine(AppContext.BaseDirectory, "logs"), reason, pdfUrl, detail);
 
-    public static void Record(string logDir, string reason, string pdfUrl, string? detail = null)
+    public static void Record(string logDir, string reason, string pdfUrl, string? detail = null) =>
+        Write(logDir, reason, pdfUrl, detail, source: null, payload: null);
+
+    /// <summary>A 魔方 failure: <paramref name="target"/> is the template/image URL, <paramref name="command"/> the raw print command kept for retry.</summary>
+    public static void RecordCainiao(string reason, string target, string? detail, string command) =>
+        RecordCainiao(Path.Combine(AppContext.BaseDirectory, "logs"), reason, target, detail, command);
+
+    public static void RecordCainiao(string logDir, string reason, string target, string? detail, string command) =>
+        Write(logDir, reason, target, detail, SourceCainiao, command);
+
+    private static void Write(string logDir, string reason, string pdfUrl, string? detail, string? source, string? payload)
     {
         try
         {
@@ -54,7 +67,7 @@ public static class LodopFailureReport
             var fileName = FileNameFromUrl(pdfUrl);
             var stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             var detailLine =
-                $"[{stamp}] {reason} | {fileName} | {pdfUrl}" +
+                $"[{stamp}] " + (source is null ? "" : $"[{source}] ") + $"{reason} | {fileName} | {pdfUrl}" +
                 (string.IsNullOrWhiteSpace(detail) ? "" : $" | {detail}") +
                 Environment.NewLine;
 
@@ -70,7 +83,7 @@ public static class LodopFailureReport
             // Structured, removable copy for the settings UI's failure tab — the .txt
             // files above stay append-only as the permanent audit trail.
             LodopFailureStore.For(Path.Combine(logDir, "lodop-print-failures.json"))
-                .Add(new LodopFailedJob(Guid.NewGuid().ToString("N"), reason, pdfUrl, detail, stamp));
+                .Add(new LodopFailedJob(Guid.NewGuid().ToString("N"), reason, pdfUrl, detail, stamp, source, payload));
         }
         catch
         {

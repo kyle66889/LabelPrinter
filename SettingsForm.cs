@@ -88,9 +88,14 @@ public partial class SettingsForm : Form
         _printerChoices.Add("LPT2");
         _printerChoices.Add("LPT3");
 
-        txtWsUrl.Text = _config.LabelPrinterUrl;
-        chkEnableWebSocket.Checked = _config.EnableWebSocket;
-        txtWsUrl.Enabled = chkEnableWebSocket.Checked;
+        chkMofangEnabled.Checked = _config.CainiaoCompat.Enabled;
+        chkMofangPrintPreviews.Checked = _config.CainiaoCompat.PrintPreviews;
+        foreach (string name in PrinterSettings.InstalledPrinters)
+            cboMofangPrinter.Items.Add(name); // GDI printing only — no LPT raw ports here
+        var mofangIdx = cboMofangPrinter.Items.IndexOf(_config.CainiaoCompat.PrinterName);
+        if (mofangIdx < 0 && !string.IsNullOrEmpty(_config.CainiaoCompat.PrinterName))
+            mofangIdx = cboMofangPrinter.Items.Add(_config.CainiaoCompat.PrinterName);
+        cboMofangPrinter.SelectedIndex = mofangIdx >= 0 ? mofangIdx : (cboMofangPrinter.Items.Count > 0 ? 0 : -1);
         chkRunAtStartup.Checked = _config.RunAtStartup;
         chkAllowLan.Checked = _config.AllowLanAccess;
         cboLanguage.SelectedIndex = L.Current == AppLanguage.En ? 1 : 0;
@@ -376,6 +381,89 @@ public partial class SettingsForm : Form
         tlpFormats.Controls.Add(_lodopTestButton, 7, rowIndex);
     }
 
+    /// <summary>
+    /// Sends a real 4x6 print command over ws://localhost:13528, exactly like 魔方 does: the
+    /// listener then downloads its own test template + label image and prints. Uses the live
+    /// tray listener when it's running, otherwise a temporary one.
+    /// </summary>
+    private async void BtnMofangTest_Click(object? sender, EventArgs e)
+    {
+        var printerName = (string?)cboMofangPrinter.SelectedItem ?? "";
+        if (string.IsNullOrWhiteSpace(printerName))
+        {
+            MessageBox.Show(this, L.T("msg.mofangNoPrinter"), "Label Printer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        btnMofangTest.Enabled = false;
+        btnMofangTest.Text = L.T("btn.testing");
+        LayoutMofangRow();
+
+        CainiaoCompatListener? temp = null;
+        try
+        {
+            var port = CainiaoCompatListener.DefaultPort;
+            if (_host.CainiaoState != CainiaoServiceState.Listening)
+            {
+                temp = new CainiaoCompatListener(
+                    new CainiaoCompatConfig { Enabled = true, PrinterName = printerName }, AppendLog, queueStorePath: null);
+                await Task.Run(() => temp.Start());
+                if (!temp.IsListening)
+                {
+                    AppendLog($"魔方-compat test: could not listen on 13528: {temp.BindError}");
+                    MessageBox.Show(this, temp.PortInUse ? L.T("msg.mofangPortBusy") : L.F("sc.mf.failed", temp.BindError ?? "?"),
+                        "Label Printer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+
+            var command = CainiaoCompatListener.BuildTestCommand(port, printerName);
+            var taskId = CainiaoCompatListener.TaskIdOf(command);
+            var reply = await CainiaoWsClient.SendAsync(port, command, TimeSpan.FromSeconds(10));
+            if (!CainiaoWsClient.IsSuccess(reply, out var msg))
+            {
+                AppendLog($"魔方-compat test rejected: {msg}");
+                MessageBox.Show(this, msg, "Print Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            // Wait for the job's real result (the temporary listener must also stay up until then:
+            // its background job downloads the sample from it).
+            string? failure = null;
+            var finished = await Task.Run(() => SpinWait.SpinUntil(
+                () => temp is not null ? temp.TryGetOutcome(taskId, out failure) : _host.TryGetCainiaoOutcome(taskId, out failure),
+                TimeSpan.FromSeconds(90)));
+
+            if (!finished)
+            {
+                AppendLog($"魔方-compat test: no result after 90 s for {printerName}.");
+                MessageBox.Show(this, L.T("msg.mofangTestPending"), "Label Printer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else if (failure is not null)
+            {
+                AppendLog($"魔方-compat test failed on {printerName}: {failure}");
+                MessageBox.Show(this, L.F("msg.mofangTestFailed", ReasonLabel(failure)), "Print Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            else
+            {
+                AppendLog($"魔方-compat test: sample printed on {printerName}.");
+                MessageBox.Show(this, L.F("msg.mofangTestOk", printerName), "Label Printer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"魔方-compat test failed: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Print Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            temp?.Dispose();
+            btnMofangTest.Text = L.T("btn.test");
+            btnMofangTest.Enabled = true;
+            LayoutMofangRow();
+        }
+    }
+
     private async void TestLodopRow()
     {
         var printerName = (string?)_lodopPrinterCombo.SelectedItem ?? "";
@@ -485,6 +573,31 @@ public partial class SettingsForm : Form
         return null;
     }
 
+    /// <summary>
+    /// Re-flows the 魔方 row left-to-right so the English labels (longer than Chinese)
+    /// never overlap the next control.
+    /// </summary>
+    private void LayoutMofangRow()
+    {
+        const int gap = 10;
+        var y = cboMofangPrinter.Top;
+        int Mid(Control c) => y + (cboMofangPrinter.Height - c.PreferredSize.Height) / 2;
+
+        lblMofang.Top = Mid(lblMofang);
+        chkMofangEnabled.Left = lblMofang.Left + lblMofang.PreferredWidth + gap;
+        chkMofangEnabled.Top = Mid(chkMofangEnabled);
+        lblMofangPrinter.Left = chkMofangEnabled.Left + chkMofangEnabled.PreferredSize.Width + gap * 2;
+        lblMofangPrinter.Top = Mid(lblMofangPrinter);
+        cboMofangPrinter.Left = lblMofangPrinter.Left + lblMofangPrinter.PreferredWidth + 4;
+        lblMofangUrl.Left = cboMofangPrinter.Right + gap;
+        lblMofangUrl.Top = Mid(lblMofangUrl);
+        SizeTestButton(btnMofangTest);
+        btnMofangTest.Left = lblMofangUrl.Left + lblMofangUrl.PreferredWidth + gap;
+        btnMofangTest.Top = y + (cboMofangPrinter.Height - btnMofangTest.Height) / 2;
+        chkMofangPrintPreviews.Left = btnMofangTest.Right + gap;
+        chkMofangPrintPreviews.Top = Mid(chkMofangPrintPreviews);
+    }
+
     // Designer Absolute sizes get AutoScale'd; RowStyles we add at runtime do not.
     // Derive heights from the live font so DPI won't clip headers or leave a hollow gap.
     private float HeaderRowHeight => Math.Max(26, Font.Height + 10);
@@ -583,8 +696,9 @@ public partial class SettingsForm : Form
 
     private void ApplyUiToConfig()
     {
-        _config.LabelPrinterUrl = txtWsUrl.Text.Trim();
-        _config.EnableWebSocket = chkEnableWebSocket.Checked;
+        _config.CainiaoCompat.Enabled = chkMofangEnabled.Checked;
+        _config.CainiaoCompat.PrinterName = (string?)cboMofangPrinter.SelectedItem ?? "";
+        _config.CainiaoCompat.PrintPreviews = chkMofangPrintPreviews.Checked;
         _config.RunAtStartup = chkRunAtStartup.Checked;
         _config.AllowLanAccess = chkAllowLan.Checked;
         _config.Language = L.Code(L.Current);
@@ -607,8 +721,14 @@ public partial class SettingsForm : Form
     {
         Text = $"{L.T("title")}  v{Application.ProductVersion}";
         lblHost.Text = $"{L.T("host")}: {_localIp}";
-        lblWsUrl.Text = L.T("websocket");
-        chkEnableWebSocket.Text = L.T("enable");
+        lblMofang.Text = L.T("mofang.label");
+        chkMofangEnabled.Text = L.T("enable");
+        lblMofangPrinter.Text = L.T("col.printer");
+        chkMofangPrintPreviews.Text = L.T("mofang.printPreviews");
+        toolTip.SetToolTip(chkMofangPrintPreviews, L.T("mofang.printPreviews.tip"));
+        if (btnMofangTest.Enabled)
+            btnMofangTest.Text = L.T("btn.test");
+        LayoutMofangRow();
         chkRunAtStartup.Text = L.T("chk.runAtStartup");
         chkAllowLan.Text = L.T("chk.allowLan");
         btnSave.Text = L.T("btn.save");
@@ -713,7 +833,7 @@ public partial class SettingsForm : Form
         {
             var item = new ListViewItem(job.Timestamp);
             item.SubItems.Add(ReasonLabel(job.Reason));
-            item.SubItems.Add(LodopFailureReport.FileNameFromUrl(job.PdfUrl));
+            item.SubItems.Add((job.IsCainiao ? L.T("fail.source.cainiao") : "") + LodopFailureReport.FileNameFromUrl(job.PdfUrl));
             item.SubItems.Add(job.Detail ?? "");
             item.Tag = job;
             lvFailures.Items.Add(item);
@@ -859,6 +979,13 @@ public partial class SettingsForm : Form
         btnRetryFailed.Enabled = false;
         try
         {
+            var store = LodopFailureStore.For(LodopFailureStore.DefaultPath);
+            await RetryCainiaoFailuresAsync(selected.Where(j => j.IsCainiao).ToList(), store);
+
+            var lodopJobs = selected.Where(j => !j.IsCainiao).ToList();
+            if (lodopJobs.Count == 0)
+                return;
+
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
             var port = await TryFindOurLodopCompatPortAsync(http);
             if (port is null)
@@ -867,8 +994,7 @@ public partial class SettingsForm : Form
                 return;
             }
 
-            var store = LodopFailureStore.For(LodopFailureStore.DefaultPath);
-            foreach (var job in selected)
+            foreach (var job in lodopJobs)
             {
                 try
                 {
@@ -896,6 +1022,50 @@ public partial class SettingsForm : Form
         {
             btnRetryFailed.Enabled = true;
             RefreshFailureList();
+        }
+    }
+
+    /// <summary>
+    /// Re-sends each stored 魔方 command to the live listener over ws (as a real print, even if
+    /// it failed as a preview) and only clears the entry once the listener has accepted it.
+    /// </summary>
+    private async Task RetryCainiaoFailuresAsync(List<LodopFailedJob> jobs, LodopFailureStore store)
+    {
+        if (jobs.Count == 0)
+            return;
+
+        if (_host.CainiaoState != CainiaoServiceState.Listening)
+        {
+            MessageBox.Show(this, L.T("msg.mofangNotRunning"), "Label Printer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        foreach (var job in jobs)
+        {
+            if (string.IsNullOrWhiteSpace(job.Payload))
+            {
+                AppendLog($"Retry skipped for '{job.PdfUrl}': no stored 魔方 command.");
+                continue;
+            }
+
+            try
+            {
+                var reply = await CainiaoWsClient.SendAsync(
+                    CainiaoCompatListener.DefaultPort, CainiaoWsClient.AsRealPrint(job.Payload), TimeSpan.FromSeconds(10));
+                if (CainiaoWsClient.IsSuccess(reply, out var msg))
+                {
+                    store.Remove(job.Id);
+                    AppendLog($"Retry: re-queued 魔方 job '{job.PdfUrl}'.");
+                }
+                else
+                {
+                    AppendLog($"Retry rejected for 魔方 job '{job.PdfUrl}': {msg}");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"Retry failed for 魔方 job '{job.PdfUrl}': {ex.Message}");
+            }
         }
     }
 

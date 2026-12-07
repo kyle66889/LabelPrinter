@@ -1,3 +1,4 @@
+using LabelPrinter.Services;
 using System.Drawing.Printing;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -9,17 +10,17 @@ namespace LabelPrinter;
 public sealed class AppConfig
 {
     // --- Global settings (persisted) ---
-    public string LabelPrinterUrl { get; set; } = "ws://localhost:2012/websocket";
-    public bool EnableWebSocket { get; set; } = false;
+    // The RMA WebSocket client (LabelPrinterUrl / EnableWebSocket / ReconnectDelaySeconds /
+    // WebSocketConnectTimeoutSeconds) was removed in v1.2.0; those keys in an old
+    // appsettings.json have no matching property, so Bind() ignores them and Save() drops them.
     public bool AllowLanAccess { get; set; }
-    public int ReconnectDelaySeconds { get; set; } = 5;
-    public int WebSocketConnectTimeoutSeconds { get; set; } = 10;
     // First-run default: on. Existing appsettings.json values are preserved on upgrade.
     public bool RunAtStartup { get; set; } = true;
     public string Language { get; set; } = "zh"; // "zh" or "en"
 
     public List<LabelFormat> LabelFormats { get; set; } = new();
     public LodopCompatConfig LodopCompat { get; set; } = new();
+    public CainiaoCompatConfig CainiaoCompat { get; set; } = new();
 
     // --- Legacy fields: only read for migration, never written by Save() ---
     public string PrinterName { get; set; } = "";
@@ -44,16 +45,40 @@ public sealed class AppConfig
     /// Defaults used when there is no usable appsettings.json yet (corrupt/missing).
     /// Prefer a BIXOLON printer for MZL when one is installed.
     /// </summary>
-    public static AppConfig CreateFirstRunDefaults(IEnumerable<string>? installedPrinters = null) => new()
+    /// <param name="cainiaoComponents">A real Cainiao print component found on this PC (see
+    /// <see cref="ApplyCainiaoDefault"/>); null = none.</param>
+    public static AppConfig CreateFirstRunDefaults(
+        IEnumerable<string>? installedPrinters = null, IReadOnlyCollection<string>? cainiaoComponents = null)
     {
-        RunAtStartup = true,
-        LabelFormats = CreateDefaultFormats(),
-        LodopCompat = new LodopCompatConfig
+        var printer = PickDefaultLodopPrinterName(installedPrinters);
+        var config = new AppConfig
         {
-            Enabled = true,
-            PrinterName = PickDefaultLodopPrinterName(installedPrinters)
-        }
-    };
+            RunAtStartup = true,
+            LabelFormats = CreateDefaultFormats(),
+            LodopCompat = new LodopCompatConfig { Enabled = true, PrinterName = printer },
+            CainiaoCompat = new CainiaoCompatConfig { PrinterName = printer }
+        };
+        config.ApplyCainiaoDefault(cainiaoComponents ?? Array.Empty<string>());
+        return config;
+    }
+
+    /// <summary>
+    /// Not persisted: set when this load left 魔方 compat off because a real Cainiao print
+    /// component was found (names listed), so startup can say why.
+    /// </summary>
+    public string? CainiaoAutoOffReason { get; private set; }
+
+    /// <summary>
+    /// Decides 魔方 compat's default when appsettings.json does not say (fresh install, or an
+    /// upgrade from a version without it): on, unless a real Cainiao print component is on this
+    /// PC — taking ws://localhost:13528 at login would break the other sites that use it. The
+    /// user can still tick it in Settings; an explicit value is never overridden.
+    /// </summary>
+    public void ApplyCainiaoDefault(IReadOnlyCollection<string> cainiaoComponents)
+    {
+        CainiaoCompat.Enabled = cainiaoComponents.Count == 0;
+        CainiaoAutoOffReason = CainiaoCompat.Enabled ? null : string.Join(", ", cainiaoComponents);
+    }
 
     /// <summary>
     /// Prefers any installed printer whose name contains "bixolon" (case-insensitive);
@@ -102,6 +127,25 @@ public sealed class AppConfig
     }
 
     /// <summary>
+    /// If 魔方 compat has no printer yet (e.g. upgrading from a version without it), reuse
+    /// the MZL printer, else the default pick. Returns true when the name changed.
+    /// </summary>
+    public bool EnsureCainiaoPrinterIfEmpty(IEnumerable<string>? installedPrinters = null)
+    {
+        if (!string.IsNullOrWhiteSpace(CainiaoCompat.PrinterName))
+            return false;
+
+        var picked = !string.IsNullOrWhiteSpace(LodopCompat.PrinterName)
+            ? LodopCompat.PrinterName
+            : PickDefaultLodopPrinterName(installedPrinters);
+        if (string.IsNullOrEmpty(picked))
+            return false;
+
+        CainiaoCompat.PrinterName = picked;
+        return true;
+    }
+
+    /// <summary>
     /// Ensures LabelFormats is populated. If empty (e.g. loading an old config file),
     /// seeds the three defaults and folds the legacy single-printer settings into the
     /// default (4x6) format.
@@ -118,15 +162,6 @@ public sealed class AppConfig
             def.PrinterName = LptPort.Trim();
         else if (!string.IsNullOrWhiteSpace(PrinterName))
             def.PrinterName = PrinterName.Trim();
-    }
-
-    public LabelFormat? FindFormatByAlias(string? alias)
-    {
-        if (string.IsNullOrWhiteSpace(alias))
-            return null;
-
-        return LabelFormats.FirstOrDefault(f =>
-            f.Enabled && string.Equals(f.Alias, alias, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -161,7 +196,7 @@ public sealed class AppConfig
             if (!File.Exists(path))
             {
                 // True first launch with no packaged config: MZL-only + startup + BIXOLON pick.
-                config = CreateFirstRunDefaults();
+                config = CreateFirstRunDefaults(cainiaoComponents: CainiaoComponentDetector.Find());
                 try { config.Save(); } catch { /* best-effort */ }
             }
             else
@@ -174,8 +209,19 @@ public sealed class AppConfig
                 var root = builder.Build();
                 root.GetSection("LabelPrinter").Bind(config);
                 config.MigrateLegacy();
+                // v1.2.0 removed the RMA WebSocket client; say so once instead of going quiet.
+                if (bool.TryParse(root["LabelPrinter:EnableWebSocket"], out var rmaWasOn) && rmaWasOn)
+                    FileLog.Write($"WARNING: the RMA WebSocket client ({root["LabelPrinter:LabelPrinterUrl"]}) was enabled in appsettings.json " +
+                                  "but was removed in v1.2.0 — RMA print messages are no longer received. Use the REST ports instead.");
                 // Packaged template ships PrinterName=""; fill once so Settings isn't empty.
-                if (config.EnsureLodopPrinterIfEmpty())
+                // Lodop first: the 魔方 row falls back to whatever MZL ends up using.
+                var lodopChanged = config.EnsureLodopPrinterIfEmpty();
+                var cainiaoChanged = config.EnsureCainiaoPrinterIfEmpty();
+                // The packaged template leaves CainiaoCompat.Enabled out on purpose: decide it here, once.
+                var cainiaoDecided = root["LabelPrinter:CainiaoCompat:Enabled"] is null;
+                if (cainiaoDecided)
+                    config.ApplyCainiaoDefault(CainiaoComponentDetector.Find());
+                if (lodopChanged || cainiaoChanged || cainiaoDecided)
                 {
                     try { config.Save(); } catch { /* best-effort */ }
                 }
@@ -186,7 +232,7 @@ public sealed class AppConfig
             // A corrupt/half-written appsettings.json must not stop the app from starting.
             // Log it and fall back to first-run defaults; the user can re-save from Settings.
             FileLog.Write($"Config load failed, falling back to defaults: {ex.Message}");
-            config = CreateFirstRunDefaults();
+            config = CreateFirstRunDefaults(cainiaoComponents: CainiaoComponentDetector.Find());
         }
 
         L.SetLanguage(L.Parse(config.Language));
@@ -200,11 +246,7 @@ public sealed class AppConfig
         {
             ["LabelPrinter"] = new Dictionary<string, object?>
             {
-                ["LabelPrinterUrl"] = LabelPrinterUrl,
-                ["EnableWebSocket"] = EnableWebSocket,
                 ["AllowLanAccess"] = AllowLanAccess,
-                ["ReconnectDelaySeconds"] = ReconnectDelaySeconds,
-                ["WebSocketConnectTimeoutSeconds"] = WebSocketConnectTimeoutSeconds,
                 ["RunAtStartup"] = RunAtStartup,
                 ["Language"] = Language,
                 ["LabelFormats"] = LabelFormats.Select(f => new Dictionary<string, object?>
@@ -221,6 +263,12 @@ public sealed class AppConfig
                 {
                     ["Enabled"] = LodopCompat.Enabled,
                     ["PrinterName"] = LodopCompat.PrinterName
+                },
+                ["CainiaoCompat"] = new Dictionary<string, object?>
+                {
+                    ["Enabled"] = CainiaoCompat.Enabled,
+                    ["PrinterName"] = CainiaoCompat.PrinterName,
+                    ["PrintPreviews"] = CainiaoCompat.PrintPreviews
                 }
             }
         };
@@ -252,4 +300,26 @@ public sealed class LodopCompatConfig
     // First-run / property default: on. Persisted appsettings values always win after Save.
     public bool Enabled { get; set; } = true;
     public string PrinterName { get; set; } = "";
+}
+
+/// <summary>
+/// Settings for the 魔方 (b.fbdshipping.com) compatibility shim: LabelPrinter stands in for
+/// the Cainiao print component on ws://localhost:13528. <see cref="PrinterName"/> is the
+/// fallback when a print command names no printer (or one this PC doesn't have) and the
+/// default reported to 魔方's printer dropdowns. See Services/CainiaoCompatListener.
+/// </summary>
+public sealed class CainiaoCompatConfig
+{
+    // When appsettings.json has no Enabled value, AppConfig.Load decides it once (on unless a
+    // real Cainiao component is installed) and saves it; see AppConfig.ApplyCainiaoDefault.
+    public bool Enabled { get; set; } = true;
+    public string PrinterName { get; set; } = "";
+
+    // 魔方's 一票一件 sends every label as preview=true; printing those straight away is what
+    // operators expect. Turn off to only show the preview page (it still has a Print button).
+    public bool PrintPreviews { get; set; } = true;
+
+    // Extra page hosts allowed to print besides *.fbdshipping.com and this PC, for a 魔方
+    // reached another way: "10.0.0.5", "erp.example.com" or "*.example.com".
+    public List<string> AllowedOrigins { get; set; } = new();
 }

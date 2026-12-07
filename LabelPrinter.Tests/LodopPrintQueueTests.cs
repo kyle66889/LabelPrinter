@@ -71,4 +71,25 @@ public class LodopCompatListenerQueueJsTests
         Assert.Contains("503", js);
         Assert.Contains("setTimeout", js);
     }
+
+    [Fact]
+    public void The_worker_keeps_going_when_a_job_throws_unexpectedly()
+    {
+        var logs = new List<string>();
+        using var queue = new LodopPrintQueue(
+            printerName: () => throw new InvalidOperationException("settings broke"),
+            fetchPdf: _ => Array.Empty<byte>(),
+            printPdf: (_, _) => { },
+            log: l => { lock (logs) logs.Add(l); },
+            reportFailure: (_, _, _) => { },
+            beginJob: _ => true,
+            endJob: () => { });
+
+        Assert.True(queue.TryEnqueue("http://1.pdf", 8000, out _));
+        Assert.True(queue.TryEnqueue("http://2.pdf", 8000, out _));
+
+        Assert.True(SpinWait.SpinUntil(() => queue.PendingCount == 0, TimeSpan.FromSeconds(5)));
+        lock (logs)
+            Assert.Equal(2, logs.Count(l => l.Contains("unexpected")));
+    }
 }
