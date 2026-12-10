@@ -299,7 +299,10 @@ public static class CainiaoTemplate
     private sealed class PageCollector
     {
         private int _nextGroupId = 1;
-        public int? ActiveLoopGroup { get; set; }
+
+        // One entry per open loop iteration. A nested loop's iterations stay in the group of the
+        // outer iteration they belong to, so the whole outer unit is kept together on one page.
+        private readonly Stack<int> _loopGroups = new();
 
         public List<(CainiaoImageBox Item, int GroupId)> Images { get; } = new();
         public List<(CainiaoTextBox Item, int GroupId)> Texts { get; } = new();
@@ -307,8 +310,27 @@ public static class CainiaoTemplate
         public List<(CainiaoLine Item, int GroupId)> Lines { get; } = new();
         public List<CainiaoTable> Tables { get; } = new();
 
-        public int NextGroupId() => _nextGroupId++;
-        public int CurrentOrSingletonGroup() => ActiveLoopGroup ?? _nextGroupId++;
+        public void BeginLoopIteration() => _loopGroups.Push(_loopGroups.Count > 0 ? _loopGroups.Peek() : _nextGroupId++);
+
+        public void EndLoopIteration()
+        {
+            if (_loopGroups.Count > 0)
+                _loopGroups.Pop();
+        }
+
+        public int CurrentOrSingletonGroup() => _loopGroups.Count > 0 ? _loopGroups.Peek() : _nextGroupId++;
+
+        /// <summary>Consumes a loop-iteration marker; false for any other node.</summary>
+        public bool TryHandleMarker(XNode node)
+        {
+            if (node is not XProcessingInstruction pi || !pi.Target.Equals(GroupPiTarget, StringComparison.Ordinal))
+                return false;
+            if (pi.Data.Equals("start", StringComparison.Ordinal))
+                BeginLoopIteration();
+            else if (pi.Data.Equals("end", StringComparison.Ordinal))
+                EndLoopIteration();
+            return true;
+        }
     }
 
     private enum TokenKind { Literal, Expr, Logic }
@@ -545,16 +567,7 @@ public static class CainiaoTemplate
 
         foreach (var node in container.Nodes())
         {
-            if (node is XProcessingInstruction pi && pi.Target.Equals(GroupPiTarget, StringComparison.Ordinal))
-            {
-                if (pi.Data.Equals("start", StringComparison.Ordinal))
-                    collector.ActiveLoopGroup = collector.NextGroupId();
-                else if (pi.Data.Equals("end", StringComparison.Ordinal))
-                    collector.ActiveLoopGroup = null;
-                continue;
-            }
-
-            if (node is not XElement el)
+            if (collector.TryHandleMarker(node) || node is not XElement el)
                 continue;
 
             var name = el.Name.LocalName.ToLowerInvariant();
@@ -616,8 +629,12 @@ public static class CainiaoTemplate
         var boxW = width ?? Math.Max(0, pageWidth - left);
         var boxH = height ?? Math.Max(0, pageHeight - top);
 
-        foreach (var child in layout.Elements())
+        // Nodes(), not Elements(): loop-iteration markers inside a <layout> must be seen too.
+        foreach (var node in layout.Nodes())
         {
+            if (collector.TryHandleMarker(node) || node is not XElement child)
+                continue;
+
             var name = child.Name.LocalName.ToLowerInvariant();
             switch (name)
             {
@@ -819,11 +836,47 @@ public static class CainiaoTemplate
         foreach (var table in page.TableItems)
         {
             var totalH = table.Rows.Sum(r => MeasureTableRowHeightMm(table, r));
-            if (table.TopMm + totalH > maxY)
+            if (table.TopMm + totalH > FirstPageLimit(page, table, maxY))
                 return true;
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// How far down <paramref name="table"/> may grow on its own page: the bottom margin, or the
+    /// top of the first element placed below the table's top that overlaps it horizontally
+    /// (a totals line, a signature box, footer content), whichever comes first — rows must never
+    /// be drawn over them.
+    /// </summary>
+    private static double FirstPageLimit(CainiaoPage page, CainiaoTable table, double maxY)
+    {
+        const double gap = 1.0;
+        var left = table.LeftMm;
+        var right = table.LeftMm + table.WidthMm;
+        var minTop = table.TopMm + 0.5;
+
+        bool Overlaps(double l, double w) => l < right && l + w > left;
+
+        var limit = maxY;
+        void Consider(double top, double l, double w)
+        {
+            if (top > minTop && Overlaps(l, w))
+                limit = Math.Min(limit, top - gap);
+        }
+
+        foreach (var t in page.TextItems) Consider(t.TopMm, t.LeftMm, t.WidthMm);
+        foreach (var b in page.BarcodeItems) Consider(b.TopMm, b.LeftMm, b.WidthMm);
+        foreach (var i in page.Images) Consider(i.TopMm, i.LeftMm, i.WidthMm);
+        foreach (var ln in page.LineItems)
+            Consider(Math.Min(ln.StartYMm, ln.EndYMm), Math.Min(ln.StartXMm, ln.EndXMm), Math.Max(0.1, Math.Abs(ln.EndXMm - ln.StartXMm)));
+        foreach (var other in page.TableItems)
+        {
+            if (!ReferenceEquals(other, table))
+                Consider(other.TopMm, other.LeftMm, other.WidthMm);
+        }
+
+        return limit;
     }
 
     private sealed class LayoutGroup
@@ -966,6 +1019,7 @@ public static class CainiaoTemplate
 
             var headerHeight = headerRows.Sum(r => MeasureTableRowHeightMm(table, r));
             var y = table.TopMm + headerHeight;
+            var firstMaxY = FirstPageLimit(page, table, maxY);
 
             var firstRows = new List<CainiaoTableRow>(headerRows);
             var idx = 0;
@@ -976,7 +1030,7 @@ public static class CainiaoTemplate
                     throw Unsupported($"table row ({rh:0.#}mm tall) exceeds the printable page height ({page.HeightMm:0.#}mm)");
 
                 // If even the first row cannot fit in page 1's remaining space below the header, defer it cleanly to page 2.
-                if (y + rh > maxY + 0.01)
+                if (y + rh > firstMaxY + 0.01)
                     break;
                 firstRows.Add(dataRows[idx]);
                 y += rh;

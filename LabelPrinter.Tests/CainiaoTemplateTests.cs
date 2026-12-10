@@ -724,4 +724,128 @@ public class CainiaoTemplateTests
             Assert.Contains(pages[i].TextItems, t => t.Text == $"{i + 1} / {pages.Count}");
         }
     }
+
+    [Fact]
+    public void A_loop_inside_a_layout_keeps_each_iteration_together_across_the_page_break()
+    {
+        const string template = """
+            <page width="100" height="50" splitable="true">
+              <layout left="0" top="0" width="100" height="50">
+                <% for(i=0;i<_data.items.length;i++) {%>
+                <layout left="5" top="<%=_data.items[i].top%>" width="60" height="10"><barcode>ABC123</barcode></layout>
+                <layout left="5" top="<%=_data.items[i].textTop%>" width="60" height="5"><text><%=_data.items[i].caption%></text></layout>
+                <%}%>
+              </layout>
+            </page>
+            """;
+        var data = Data("""{"items":[{"top":"5","textTop":"16","caption":"one"},{"top":"36","textTop":"47","caption":"two"}]}""");
+
+        var pages = CainiaoTemplate.ParsePages(template, data);
+
+        Assert.Equal(2, pages.Count);
+        Assert.Equal("one", Assert.Single(pages[0].TextItems).Text);
+        Assert.Single(pages[0].BarcodeItems);
+        Assert.Equal("two", Assert.Single(pages[1].TextItems).Text);   // caption stays with its barcode
+        Assert.Single(pages[1].BarcodeItems);
+    }
+
+    [Fact]
+    public void Nested_loops_stay_in_the_outer_iteration_group()
+    {
+        const string template = """
+            <page width="100" height="50" splitable="true">
+              <% for(i=0;i<_data.rows.length;i++) {%>
+              <layout left="5" top="<%=_data.rows[i].top%>" width="60" height="6"><text><%=_data.rows[i].name%></text></layout>
+              <% for(j=0;j<_data.rows[i].marks.length;j++) {%>
+              <layout left="<%=_data.rows[i].marks[j].left%>" top="<%=_data.rows[i].markTop%>" width="10" height="5"><text>m</text></layout>
+              <%}%>
+              <layout left="70" top="<%=_data.rows[i].tailTop%>" width="20" height="5"><text>tail-<%=_data.rows[i].name%></text></layout>
+              <%}%>
+            </page>
+            """;
+        var data = Data("""
+            {"rows":[
+              {"name":"r1","top":"5","markTop":"12","tailTop":"18","marks":[{"left":"5"},{"left":"20"}]},
+              {"name":"r2","top":"36","markTop":"42","tailTop":"47","marks":[{"left":"5"},{"left":"20"}]}
+            ]}
+            """);
+
+        var pages = CainiaoTemplate.ParsePages(template, data);
+
+        Assert.Equal(2, pages.Count);
+        Assert.Equal(new[] { "r1", "m", "m", "tail-r1" }, pages[0].TextItems.Select(t => t.Text));
+        Assert.Equal(new[] { "r2", "m", "m", "tail-r2" }, pages[1].TextItems.Select(t => t.Text));
+    }
+
+    [Fact]
+    public void Table_rows_on_the_first_page_stop_above_content_placed_below_the_table()
+    {
+        const string template = """
+            <page width="100" height="150">
+              <table left="0" top="20" width="100">
+                <tr><th width="50">SKU</th><th width="50">Qty</th></tr>
+                <% for(i=0;i<_data.items.length;i++) {%>
+                <tr><td><%=_data.items[i].sku%></td><td>1</td></tr>
+                <%}%>
+              </table>
+              <layout left="0" top="120" width="100" height="10"><text>合计 / Total</text></layout>
+            </page>
+            """;
+        var items = string.Join(",", Enumerable.Range(1, 40).Select(i => $"{{\"sku\":\"S{i}\"}}"));
+        var pages = CainiaoTemplate.ParsePages(template, Data($"{{\"items\":[{items}]}}"));
+
+        Assert.True(pages.Count >= 2);
+        var first = Assert.Single(pages[0].TableItems);
+        var bottom = first.TopMm + first.Rows.Sum(r => CainiaoTemplate.MeasureTableRowHeightMm(first, r));
+        Assert.True(bottom <= 120, $"first-page table ends at {bottom:0.0} mm, over the total line at 120 mm");
+        Assert.Contains(pages[0].TextItems, t => t.Text == "合计 / Total");
+        Assert.Equal(40, pages.Sum(p => p.TableItems.Sum(t => t.Rows.Count(r => !r.IsHeader))));
+    }
+
+    [Fact]
+    public void Barcode_modules_are_a_whole_number_of_printer_dots()
+    {
+        // 60 mm box, Code 128 of a 12-digit UPC, on a 203 dpi thermal printer.
+        var page = new CainiaoPage(100, 30, Array.Empty<CainiaoImageBox>(),
+            Barcodes: new[] { new CainiaoBarcodeBox(10, 5, 60, 14, "012345678905", HideText: true) });
+
+        using var bmp = LabelPrinter.Printing.CainiaoPageRenderer.RenderToBitmap(page, dpi: 203);
+
+        var y = (int)Math.Round(12 / 25.4 * 203);
+        var runs = new List<int>();
+        var run = 0;
+        var black = false;
+        for (var x = 0; x < bmp.Width; x++)
+        {
+            var isBlack = bmp.GetPixel(x, y).R < 128;
+            if (isBlack == black) { run++; continue; }
+            if (run > 0 && black) runs.Add(run);
+            black = isBlack;
+            run = 1;
+        }
+
+        Assert.NotEmpty(runs);
+        var module = runs.Min();
+        Assert.True(module >= 2, $"module {module} dots");
+        Assert.All(runs, r => Assert.Equal(0, r % module));
+        Assert.True(runs.Max() <= module * 4);
+    }
+
+    [Fact]
+    public void LayoutModules_snaps_to_whole_dots_and_centres_the_symbol()
+    {
+        const float dotsPerUnit = 2.03f;            // 203 dpi in 1/100 inch page units
+        var width = (float)(60 / 25.4 * 100);       // 60 mm box
+
+        var (moduleW, startX) = LabelPrinter.Printing.CainiaoPageRenderer.LayoutModules(50, width, 132, dotsPerUnit);
+
+        Assert.Equal(3, moduleW * dotsPerUnit, 3);
+        Assert.Equal(Math.Round(startX * dotsPerUnit), startX * dotsPerUnit, 3);
+        Assert.True(startX >= 50 && startX + moduleW * 132 <= 50 + width + 0.5f);
+
+        // Too narrow for one dot per module: stretch across the box as before.
+        var (narrowW, narrowX) = LabelPrinter.Printing.CainiaoPageRenderer.LayoutModules(0, 50, 132, dotsPerUnit);
+        Assert.Equal(50f / 132, narrowW, 4);
+        Assert.Equal(0, narrowX);
+    }
 }

@@ -6,7 +6,9 @@ namespace LabelPrinter.Services;
 
 /// <summary>
 /// Turns a print task into pages by downloading and reading each content's template.
-/// Templates are cached briefly: a packing line sends the same template URL for every label.
+/// Templates are cached for a few seconds: a packing line sends the same template URL for
+/// every label. Kept short so a template 魔方 changes at the same URL is used within
+/// <see cref="DefaultCacheFor"/> (the fetcher revalidates with the server after that).
 /// </summary>
 public sealed class CainiaoTaskResolver
 {
@@ -18,8 +20,10 @@ public sealed class CainiaoTaskResolver
     public CainiaoTaskResolver(Func<string, string> fetchText, TimeSpan? cacheFor = null)
     {
         _fetchText = fetchText;
-        _cacheFor = cacheFor ?? TimeSpan.FromMinutes(10);
+        _cacheFor = cacheFor ?? DefaultCacheFor;
     }
+
+    public static readonly TimeSpan DefaultCacheFor = TimeSpan.FromSeconds(30);
 
     /// <summary>One or more pages per document (splitable templates may span pages); contents of one document merge onto its page.</summary>
     public IReadOnlyList<CainiaoPage> Resolve(CainiaoPrintTask task) =>

@@ -33,7 +33,6 @@ public sealed class CainiaoCompatListener : IDisposable
     private const int MaxMessageBytes = 4 * 1024 * 1024;
     private const int MaxLoggedCommandChars = 2048;
     private const long MaxImageBytes = 20L * 1024 * 1024;
-    private const long MaxTemplateBytes = 1024 * 1024;
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
@@ -91,7 +90,7 @@ public sealed class CainiaoCompatListener : IDisposable
         _installedPrinters = installedPrinters ?? InstalledPrinters;
         _systemDefaultPrinter = systemDefaultPrinter ?? SystemDefaultPrinter;
         _reportFailure = reportFailure ?? LodopFailureReport.RecordCainiao;
-        _resolver = new CainiaoTaskResolver(fetchText ?? FetchText);
+        _resolver = new CainiaoTaskResolver(fetchText ?? new CainiaoTemplateFetcher(Http, log).Fetch);
         var runner = new CainiaoJobRunner(_resolver, fetchBytes ?? FetchBytes);
 
         _queue = new CainiaoPrintQueue(
@@ -692,27 +691,6 @@ public sealed class CainiaoCompatListener : IDisposable
         {
             return null;
         }
-    }
-
-    /// <summary>Templates are a few KB; refuse anything over 1 MB instead of buffering it.</summary>
-    private static string FetchText(string url)
-    {
-        using var response = Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > MaxTemplateBytes)
-            throw new InvalidOperationException($"Template is larger than {MaxTemplateBytes / 1024} KB.");
-        using var stream = response.Content.ReadAsStream();
-        using var ms = new MemoryStream();
-        var buffer = new byte[8192];
-        int read;
-        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            ms.Write(buffer, 0, read);
-            if (ms.Length > MaxTemplateBytes)
-                throw new InvalidOperationException($"Template is larger than {MaxTemplateBytes / 1024} KB.");
-        }
-
-        return Encoding.UTF8.GetString(ms.ToArray());
     }
 
     private static byte[] FetchBytes(string url)

@@ -198,7 +198,9 @@ public static class CainiaoPageRenderer
 
             const int quiet = 10;
             var totalModules = modules.Length + quiet * 2;
-            var moduleW = rect.Width / totalModules;
+            // Printer Graphics report the device DPI; page units are 1/unitsPerInch inch.
+            var dotsPerUnit = g.DpiX / unitsPerInch;
+            var (moduleW, startX) = LayoutModules(rect.X, rect.Width, totalModules, dotsPerUnit);
 
             var i = 0;
             while (i < modules.Length)
@@ -213,7 +215,7 @@ public static class CainiaoPageRenderer
                 while (i < modules.Length && modules[i])
                     i++;
 
-                var bx = rect.X + (quiet + start) * moduleW;
+                var bx = startX + (quiet + start) * moduleW;
                 var bw = (i - start) * moduleW;
                 g.FillRectangle(Brushes.Black, bx, rect.Y, bw, barH);
             }
@@ -238,6 +240,29 @@ public static class CainiaoPageRenderer
         {
             g.Restore(state);
         }
+    }
+
+    /// <summary>
+    /// Module width and left edge for a barcode in a box <paramref name="width"/> units wide.
+    /// Each module is a whole number of printer dots (e.g. 3 dots at 203 dpi) so every bar and
+    /// space keeps its exact 1:2:3:4 ratio — fractional widths snap to 3 or 4 dots unevenly and
+    /// hurt scanning. The symbol is centred in the box and starts on a dot boundary. When the box
+    /// is narrower than one dot per module, falls back to stretching it across the box.
+    /// </summary>
+    internal static (float ModuleWidth, float StartX) LayoutModules(float x, float width, int totalModules, float dotsPerUnit)
+    {
+        var stretched = width / totalModules;
+        if (dotsPerUnit <= 0 || float.IsNaN(dotsPerUnit) || float.IsInfinity(dotsPerUnit))
+            return (stretched, x);
+
+        var dots = MathF.Floor(width * dotsPerUnit / totalModules + 0.001f);
+        if (dots < 1)
+            return (stretched, x);
+
+        var moduleW = dots / dotsPerUnit;
+        var start = x + (width - moduleW * totalModules) / 2f;
+        start = MathF.Round(start * dotsPerUnit) / dotsPerUnit;
+        return (moduleW, start);
     }
 
     private static void DrawTextBox(

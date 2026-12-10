@@ -258,6 +258,58 @@ public class CainiaoCompatListenerTests
         AssertPrintedExactly(f, 2);
     }
 
+    // Real 魔方 data: an image URL with several query parameters and Chinese text. Re-serializing
+    // the command (preview → real print, failure-list retry) escapes these as & / \uXXXX.
+    private static readonly string PreviewWithEscapes = CainiaoProtocolTests.RealPrintCommand
+        .Replace("x_scale1.500_.png", "x.png?w=100&h=150")
+        .Replace("\"autoWidth\":\"100\"", "\"autoWidth\":\"100\",\"receiver\":\"张三\"");
+
+    [Fact]
+    public void Signature_compares_data_by_value_not_by_how_it_was_escaped()
+    {
+        CainiaoPrintTask Task(string command) => CainiaoProtocol.ReadPrintTask(CainiaoProtocol.Parse(command).Root);
+
+        var original = CainiaoPrintHistory.Signature(Task(PreviewWithEscapes));
+
+        Assert.Equal(original, CainiaoPrintHistory.Signature(Task(CainiaoWsClient.AsRealPrint(PreviewWithEscapes))));
+        Assert.Equal(original, CainiaoPrintHistory.Signature(Task(PreviewWithEscapes.Replace("\"张三\"", "\"\\u5F20\\u4E09\""))));
+        Assert.Equal(original, CainiaoPrintHistory.Signature(Task(PreviewWithEscapes.Replace(",\"receiver\"", " ,  \"receiver\""))));
+        Assert.NotEqual(original, CainiaoPrintHistory.Signature(Task(PreviewWithEscapes.Replace("张三", "李四"))));
+    }
+
+    [Fact]
+    public void An_auto_printed_preview_with_escaped_data_can_print_again_after_30_seconds()
+    {
+        var clock = new DateTime(2026, 12, 7, 8, 0, 0, DateTimeKind.Utc);
+        using var f = new Fixture(printPreviews: true, history: new CainiaoPrintHistory(() => clock));
+
+        f.Send(PreviewWithEscapes);
+        AssertPrintedExactly(f, 1);
+
+        clock = clock.AddSeconds(29);
+        f.Send(PreviewWithEscapes);
+        AssertPrintedExactly(f, 1);
+
+        clock = clock.AddSeconds(2);                                   // 31 s after it printed
+        f.Send(PreviewWithEscapes);
+        AssertPrintedExactly(f, 2);
+    }
+
+    [Fact]
+    public void A_failed_auto_printed_preview_with_escaped_data_can_be_retried_at_once()
+    {
+        using var f = new Fixture(printPreviews: true) { FailPrints = true };
+
+        f.Send(PreviewWithEscapes);
+        string? failure = null;
+        Assert.True(SpinWait.SpinUntil(() => f.Listener.TryGetOutcome("taskId9e2935e9", out failure), TimeSpan.FromSeconds(5)));
+        Assert.NotNull(failure);
+
+        f.FailPrints = false;
+        f.Send(PreviewWithEscapes);
+        AssertPrintedExactly(f, 1);
+    }
+
     [Fact]
     public void Different_labels_are_never_held_back()
     {

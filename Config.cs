@@ -184,6 +184,14 @@ public sealed class AppConfig
             errors.Add($"端口 {port} 被多个启用的尺寸占用（{sizes}）。每个启用的尺寸需要不同的端口。");
         }
 
+        if (CainiaoCompat.Enabled && CainiaoCompat.RouteA4Separately)
+        {
+            if (string.IsNullOrWhiteSpace(CainiaoCompat.A4PrinterName))
+                errors.Add("已勾选「A4 单据单独分流」，但没有选择 A4 打印机。请选择 A4 打印机，或取消勾选。 / Route A4 separately is ticked but no A4 printer is selected.");
+            else if (string.Equals(CainiaoCompat.A4PrinterName.Trim(), CainiaoCompat.PrinterName?.Trim(), StringComparison.OrdinalIgnoreCase))
+                errors.Add("A4 打印机和魔方热敏打印机是同一台，A4 单据会打到热敏纸上。请选另一台 A4 打印机。 / The A4 printer is the same as the 魔方 thermal printer.");
+        }
+
         return errors;
     }
 
@@ -239,9 +247,10 @@ public sealed class AppConfig
         return config;
     }
 
-    public void Save()
+    public void Save() => SaveTo(Path.Combine(AppContext.BaseDirectory, "appsettings.json"));
+
+    internal void SaveTo(string path)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
         var root = new Dictionary<string, object>
         {
             ["LabelPrinter"] = new Dictionary<string, object?>
@@ -270,7 +279,9 @@ public sealed class AppConfig
                     ["PrinterName"] = CainiaoCompat.PrinterName,
                     ["PrintPreviews"] = CainiaoCompat.PrintPreviews,
                     ["RouteA4Separately"] = CainiaoCompat.RouteA4Separately,
-                    ["A4PrinterName"] = CainiaoCompat.A4PrinterName
+                    ["A4PrinterName"] = CainiaoCompat.A4PrinterName,
+                    // Only editable in appsettings.json: Save must keep it, not drop it.
+                    ["AllowedOrigins"] = CainiaoCompat.AllowedOrigins
                 }
             }
         };

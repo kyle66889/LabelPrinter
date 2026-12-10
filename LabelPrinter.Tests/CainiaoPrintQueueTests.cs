@@ -393,6 +393,80 @@ public class CainiaoPrintQueueTests
     }
 
     [Fact]
+    public void A_partly_printed_single_document_is_reported_as_partial_but_finishes_as_a_plain_failure()
+    {
+        // One document whose label and A4 slip go to different printers: the retry can only be
+        // the whole command, so the listener must forget it (else a retry is skipped as a duplicate).
+        var thermalPage = new CainiaoPreparedPage(new CainiaoPage(100, 150, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>(), 0);
+        var a4Page = new CainiaoPreparedPage(new CainiaoPage(297, 210, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>(), 0);
+        var failures = new List<(string Reason, string Payload)>();
+        var finished = new List<string?>();
+
+        using var queue = new CainiaoPrintQueue(
+            configuredPrinter: () => "BIXOLON XD3",
+            installedPrinters: () => new[] { "BIXOLON XD3", "HP LaserJet" },
+            prepare: _ => new CainiaoPreparedPrint(new[] { thermalPage, a4Page }),
+            print: (_, printer) => { if (printer == "HP LaserJet") throw new IOException("HP offline"); },
+            log: _ => { },
+            reportFailure: (reason, _, _, payload) => { lock (failures) failures.Add((reason, payload)); },
+            beginJob: _ => true,
+            endJob: () => { },
+            onFinished: (_, failure) => { lock (finished) finished.Add(failure); },
+            routeA4Separately: () => true,
+            a4Printer: () => "HP LaserJet");
+
+        Assert.True(queue.TryEnqueue(Command(null), out _));
+
+        Assert.True(SpinWait.SpinUntil(() => { lock (finished) return finished.Count == 1; }, TimeSpan.FromSeconds(5)));
+        Assert.Equal(CainiaoFailure.PartialPrint, Assert.Single(failures).Reason);
+        Assert.Equal(CainiaoFailure.PrintFailed, finished[0]);
+    }
+
+    [Fact]
+    public void An_unplugged_thermal_printer_stops_a_split_task_before_the_A4_sheet_prints()
+    {
+        var a4Page = new CainiaoPreparedPage(new CainiaoPage(297, 210, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>(), 0);
+        var thermalPage = new CainiaoPreparedPage(new CainiaoPage(100, 150, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>(), 1);
+        var printed = new List<string>();
+        var failures = new List<string>();
+
+        using var queue = new CainiaoPrintQueue(
+            configuredPrinter: () => "BIXOLON XD3",
+            installedPrinters: () => new[] { "HP LaserJet" },
+            prepare: _ => new CainiaoPreparedPrint(new[] { a4Page, thermalPage }),
+            print: (_, printer) => { lock (printed) printed.Add(printer); },
+            log: _ => { },
+            reportFailure: (reason, _, _, _) => { lock (failures) failures.Add(reason); },
+            beginJob: _ => true,
+            endJob: () => { },
+            routeA4Separately: () => true,
+            a4Printer: () => "HP LaserJet");
+
+        Assert.True(queue.TryEnqueue(Command(null), out _));
+
+        Assert.True(SpinWait.SpinUntil(() => { lock (failures) return failures.Count == 1; }, TimeSpan.FromSeconds(5)));
+        Assert.Equal(CainiaoFailure.NoPrinter, failures[0]);
+        Assert.Empty(printed);
+    }
+
+    [Fact]
+    public void An_unplugged_configured_printer_fails_as_NoPrinter_before_downloading()
+    {
+        var prepared = 0;
+        using var h = new Harness { Configured = "Unplugged Printer", Installed = new[] { "BIXOLON XD3" } };
+        h.Prepare = _ => { Interlocked.Increment(ref prepared); return new CainiaoPreparedPrint(Array.Empty<CainiaoPreparedPage>()); };
+        h.Start();
+
+        h.Queue.TryEnqueue(Command(null), out _);
+
+        Assert.True(h.WaitFor(() => { lock (h.Failures) return h.Failures.Count == 1; }));
+        Assert.Equal(CainiaoFailure.NoPrinter, h.Failures[0].Reason);
+        Assert.Contains("not installed", h.Failures[0].Detail);
+        Assert.Equal(0, prepared);
+        Assert.Empty(h.Printed);
+    }
+
+    [Fact]
     public void A_split_task_whose_first_batch_fails_reports_the_whole_command()
     {
         var thermalPage = new CainiaoPreparedPage(new CainiaoPage(100, 150, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>(), 0);

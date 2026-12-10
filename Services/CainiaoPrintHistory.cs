@@ -37,10 +37,67 @@ public sealed class CainiaoPrintHistory
 
     public CainiaoPrintHistory(Func<DateTime>? now = null) => _now = now ?? (() => DateTime.UtcNow);
 
-    /// <summary>What a task prints: every content's template + data, in order.</summary>
+    /// <summary>
+    /// What a task prints: every content's template + data, in order. The data is compared by
+    /// value, not as raw text: the same command reaches the queue re-serialized (a preview turned
+    /// into a real print, a failure-list retry), which escapes "&amp;" or Chinese differently and
+    /// adds or drops whitespace — it must still be the same label.
+    /// </summary>
     public static string Signature(CainiaoPrintTask task) =>
         string.Join("\n", task.Documents.SelectMany(d => d.Contents)
-            .Select(c => c.TemplateUrl + "\u0001" + (c.Data?.GetRawText() ?? "")));
+            .Select(c => c.TemplateUrl + "\u0001" + (c.Data is { } data ? Canonical(data) : "")));
+
+    private static readonly System.Text.Json.JsonWriterOptions CanonicalWriter = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Indented = false
+    };
+
+    /// <summary>The JSON value written one fixed way: strings by value, numbers as sent, properties in order.</summary>
+    internal static string Canonical(System.Text.Json.JsonElement element)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new System.Text.Json.Utf8JsonWriter(buffer, CanonicalWriter))
+            Write(writer, element);
+        return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+
+        static void Write(System.Text.Json.Utf8JsonWriter w, System.Text.Json.JsonElement e)
+        {
+            switch (e.ValueKind)
+            {
+                case System.Text.Json.JsonValueKind.Object:
+                    w.WriteStartObject();
+                    foreach (var p in e.EnumerateObject())
+                    {
+                        w.WritePropertyName(p.Name);
+                        Write(w, p.Value);
+                    }
+                    w.WriteEndObject();
+                    break;
+                case System.Text.Json.JsonValueKind.Array:
+                    w.WriteStartArray();
+                    foreach (var item in e.EnumerateArray())
+                        Write(w, item);
+                    w.WriteEndArray();
+                    break;
+                case System.Text.Json.JsonValueKind.String:
+                    w.WriteStringValue(e.GetString());
+                    break;
+                case System.Text.Json.JsonValueKind.Number:
+                    w.WriteRawValue(e.GetRawText(), skipInputValidation: true);
+                    break;
+                case System.Text.Json.JsonValueKind.True:
+                    w.WriteBooleanValue(true);
+                    break;
+                case System.Text.Json.JsonValueKind.False:
+                    w.WriteBooleanValue(false);
+                    break;
+                default:
+                    w.WriteNullValue();
+                    break;
+            }
+        }
+    }
 
     /// <summary>
     /// Records that this label is queued to print. False when the same label is still queued or
