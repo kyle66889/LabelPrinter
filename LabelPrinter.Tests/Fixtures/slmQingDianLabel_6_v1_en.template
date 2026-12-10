@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page
+        xmlns="http://cloudprint.cainiao.com/print"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://cloudprint.cainiao.com/print http://cloudprint-docs-resource.oss-cn-shanghai.aliyuncs.com/lpml_schema.xsd"
+        xmlns:editor="http://cloudprint.cainiao.com/schema/editor"
+        width="102" height="152"  splitable="false" >
+		<header height="0" >
+		</header>
+		<footer height="0" >
+		</footer>
+		<layout 
+            editor:_for_="1537347001521230"
+            
+            id="1537347001522897" width="102" height="12.94" left="0" top="3.91"  style="zIndex:3;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:30;align:center;">
+                <![CDATA[<%=_data.nickName%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1537347147447407"
+            
+            id="1537347147447218" width="102" height="9.5" left="0" top="17.88"  style="zIndex:4;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:20;align:center;">
+                <![CDATA[<%=_data.printDate%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1537347175056655"
+            
+            id="1537347175056786" width="102" height="12.94" left="0" top="27.91"  style="zIndex:5;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:30;align:center;">
+                <![CDATA[<%=_data.containerNumber%>]]>
+            </text>
+        
+		</layout>
+		<line
+                    style="lineType:solid;lineColor:#000;"
+                    startX="0" 
+                    startY="41" 
+                    endX="102"
+                    endY="41"
+                    >
+                </line>
+                
+		<layout 
+            editor:_for_="1537347359273337"
+            
+            id="1537347359273911" width="31.88" height="6.58" left="5" top="45"  style="zIndex:7;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;">
+                <![CDATA[SKU Code:]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1537347440433403"
+            
+            id="1537347440433171" width="102" height="6.58" left="0" top="52.83"  style="zIndex:8;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;align:center;">
+                <![CDATA[<%=_data.upcBarcode%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="153734749328851"
+            
+            id="1537347493294177" width="83.13" height="24" left="5.5" top="62"  style="zIndex:9;"><barcode type="code128" style="opacity:1;hideText:true;rotation:0"  ratioMode="keepRatio"><![CDATA[<%=_data.upcBarcode%>]]></barcode>
+		</layout>
+		<line
+                    style="lineType:solid;lineColor:#000;lineWidth:3;"
+                    startX="0" 
+                    startY="91" 
+                    endX="102"
+                    endY="91"
+                    >
+                </line>
+                
+		<layout 
+            editor:_for_="1537347585369479"
+            
+            id="1537347585369245" width="42.46" height="7.11" left="5" top="95"  style="zIndex:11;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;">
+                <![CDATA[Batch number:]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1537347634768412"
+            
+            id="1537347634768700" width="102" height="6.85" left="0.00" top="103.09"  style="zIndex:12;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;align:center;">
+                <![CDATA[<%=_data.receiveBatch%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1537347674417509"
+            
+            id="1537347674420197" width="82.86" height="23.21" left="6.3" top="112"  style="zIndex:13;"><barcode type="code128" style="opacity:1;hideText:true;rotation:0"  ratioMode="keepRatio"><![CDATA[<%=_data.receiveBatch%>]]></barcode>
+		</layout>
+</page>

@@ -90,12 +90,22 @@ public partial class SettingsForm : Form
 
         chkMofangEnabled.Checked = _config.CainiaoCompat.Enabled;
         chkMofangPrintPreviews.Checked = _config.CainiaoCompat.PrintPreviews;
+        chkMofangRouteA4.Checked = _config.CainiaoCompat.RouteA4Separately;
         foreach (string name in PrinterSettings.InstalledPrinters)
+        {
             cboMofangPrinter.Items.Add(name); // GDI printing only — no LPT raw ports here
+            cboMofangA4Printer.Items.Add(name);
+        }
         var mofangIdx = cboMofangPrinter.Items.IndexOf(_config.CainiaoCompat.PrinterName);
         if (mofangIdx < 0 && !string.IsNullOrEmpty(_config.CainiaoCompat.PrinterName))
             mofangIdx = cboMofangPrinter.Items.Add(_config.CainiaoCompat.PrinterName);
         cboMofangPrinter.SelectedIndex = mofangIdx >= 0 ? mofangIdx : (cboMofangPrinter.Items.Count > 0 ? 0 : -1);
+
+        var a4Idx = cboMofangA4Printer.Items.IndexOf(_config.CainiaoCompat.A4PrinterName);
+        if (a4Idx < 0 && !string.IsNullOrEmpty(_config.CainiaoCompat.A4PrinterName))
+            a4Idx = cboMofangA4Printer.Items.Add(_config.CainiaoCompat.A4PrinterName);
+        cboMofangA4Printer.SelectedIndex = a4Idx;
+        UpdateMofangA4Enabled();
         chkRunAtStartup.Checked = _config.RunAtStartup;
         chkAllowLan.Checked = _config.AllowLanAccess;
         cboLanguage.SelectedIndex = L.Current == AppLanguage.En ? 1 : 0;
@@ -573,8 +583,14 @@ public partial class SettingsForm : Form
         return null;
     }
 
+    private void UpdateMofangA4Enabled()
+    {
+        cboMofangA4Printer.Enabled = chkMofangRouteA4.Checked;
+        lblMofangA4Printer.Enabled = chkMofangRouteA4.Checked;
+    }
+
     /// <summary>
-    /// Re-flows the 魔方 row left-to-right so the English labels (longer than Chinese)
+    /// Re-flows the 魔方 rows left-to-right so the English labels (longer than Chinese)
     /// never overlap the next control.
     /// </summary>
     private void LayoutMofangRow()
@@ -596,6 +612,19 @@ public partial class SettingsForm : Form
         btnMofangTest.Top = y + (cboMofangPrinter.Height - btnMofangTest.Height) / 2;
         chkMofangPrintPreviews.Left = btnMofangTest.Right + gap;
         chkMofangPrintPreviews.Top = Mid(chkMofangPrintPreviews);
+
+        // Row 2: A4 separate routing toggle + A4 printer selector aligned cleanly under the 魔方 row
+        var y2 = cboMofangPrinter.Bottom + 7;
+        int Mid2(Control c) => y2 + (cboMofangA4Printer.Height - c.PreferredSize.Height) / 2;
+        chkMofangRouteA4.Left = chkMofangEnabled.Left;
+        chkMofangRouteA4.Top = Mid2(chkMofangRouteA4);
+        lblMofangA4Printer.Left = chkMofangRouteA4.Left + chkMofangRouteA4.PreferredSize.Width + gap * 2;
+        lblMofangA4Printer.Top = Mid2(lblMofangA4Printer);
+        cboMofangA4Printer.Left = lblMofangA4Printer.Left + lblMofangA4Printer.PreferredWidth + 4;
+        cboMofangA4Printer.Top = y2;
+
+        tlpFormats.Top = cboMofangA4Printer.Bottom + 10;
+        FitFormatsTable();
     }
 
     // Designer Absolute sizes get AutoScale'd; RowStyles we add at runtime do not.
@@ -626,6 +655,7 @@ public partial class SettingsForm : Form
         btnSave.Top = y - 2;
         chkAllowLan.Top = chkRunAtStartup.Bottom + 6;
         tabLog.Top = chkAllowLan.Bottom + 12;
+        tabLog.Height = Math.Max(120, ClientSize.Height - tabLog.Top - 16);
     }
 
     private string BuildUrl(int port) => $"http://{_localIp}:{port}/LabelPrint";
@@ -699,6 +729,8 @@ public partial class SettingsForm : Form
         _config.CainiaoCompat.Enabled = chkMofangEnabled.Checked;
         _config.CainiaoCompat.PrinterName = (string?)cboMofangPrinter.SelectedItem ?? "";
         _config.CainiaoCompat.PrintPreviews = chkMofangPrintPreviews.Checked;
+        _config.CainiaoCompat.RouteA4Separately = chkMofangRouteA4.Checked;
+        _config.CainiaoCompat.A4PrinterName = (string?)cboMofangA4Printer.SelectedItem ?? "";
         _config.RunAtStartup = chkRunAtStartup.Checked;
         _config.AllowLanAccess = chkAllowLan.Checked;
         _config.Language = L.Code(L.Current);
@@ -726,6 +758,10 @@ public partial class SettingsForm : Form
         lblMofangPrinter.Text = L.T("col.printer");
         chkMofangPrintPreviews.Text = L.T("mofang.printPreviews");
         toolTip.SetToolTip(chkMofangPrintPreviews, L.T("mofang.printPreviews.tip"));
+        chkMofangRouteA4.Text = L.T("mofang.routeA4");
+        lblMofangA4Printer.Text = L.T("mofang.a4Printer");
+        toolTip.SetToolTip(chkMofangRouteA4, L.T("mofang.routeA4.tip"));
+        toolTip.SetToolTip(cboMofangA4Printer, L.T("mofang.routeA4.tip"));
         if (btnMofangTest.Enabled)
             btnMofangTest.Text = L.T("btn.test");
         LayoutMofangRow();

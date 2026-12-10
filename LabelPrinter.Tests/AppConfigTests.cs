@@ -42,6 +42,8 @@ public class AppConfigTests
 
         Assert.True(config.CainiaoCompat.Enabled);
         Assert.Equal("BIXOLON XD3-40d - BPL-Z", config.CainiaoCompat.PrinterName);
+        Assert.False(config.CainiaoCompat.RouteA4Separately);
+        Assert.Equal("", config.CainiaoCompat.A4PrinterName);
     }
 
     [Fact]

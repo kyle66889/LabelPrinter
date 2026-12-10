@@ -29,6 +29,7 @@ public class CainiaoCompatListenerTests
         public readonly CainiaoCompatListener Listener;
         public readonly int Port = FreePort();
         public volatile bool FailPrints;
+        public ManualResetEventSlim? HoldPrints;
 
         public Fixture(string configuredPrinter = "Configured Printer", bool printPreviews = false, CainiaoPrintHistory? history = null)
         {
@@ -42,6 +43,7 @@ public class CainiaoCompatListenerTests
                 fetchBytes: _ => CainiaoJobRunnerTests.PngBytes(),
                 print: (_, printer) =>
                 {
+                    HoldPrints?.Wait(TimeSpan.FromSeconds(10));
                     if (FailPrints)
                         throw new IOException("paper jam");
                     lock (PrintedTo) PrintedTo.Add(printer);
@@ -219,6 +221,7 @@ public class CainiaoCompatListenerTests
 
         f.Send(CainiaoProtocolTests.RealPrintCommand);                                  // preview → auto-print
         Assert.Equal("success", f.Send(RealPrint).GetProperty("status").GetString());  // real print of the same label
+        AssertPrintedExactly(f, 1);                                                     // the window runs from here
         clock = clock.AddSeconds(29);
         Assert.Equal("success", f.Send(RealPrint).GetProperty("status").GetString());  // clicked again
         f.Send(CainiaoProtocolTests.RealPrintCommand);                                  // previewed again
@@ -227,6 +230,30 @@ public class CainiaoCompatListenerTests
         Assert.Equal(3, f.Logs.Count(l => l.Contains("SKIP duplicate")));
 
         clock = clock.AddSeconds(2);                                                    // 31 s after the print
+        f.Send(RealPrint);
+        AssertPrintedExactly(f, 2);
+    }
+
+    [Fact]
+    public void A_label_still_waiting_in_the_queue_is_a_duplicate_however_long_it_waits()
+    {
+        var clock = new DateTime(2026, 12, 7, 8, 0, 0, DateTimeKind.Utc);
+        using var hold = new ManualResetEventSlim(false);
+        using var f = new Fixture(history: new CainiaoPrintHistory(() => clock)) { HoldPrints = hold };
+
+        f.Send(RealPrint);                         // queued, printer still busy
+        clock = clock.AddSeconds(90);              // long backlog: operator clicks again
+        f.Send(RealPrint);
+        Assert.Contains(f.Logs, l => l.Contains("SKIP duplicate") && l.Contains("still queued"));
+
+        hold.Set();
+        AssertPrintedExactly(f, 1);
+
+        clock = clock.AddSeconds(29);              // 29 s after it printed: still held back
+        f.Send(RealPrint);
+        AssertPrintedExactly(f, 1);
+
+        clock = clock.AddSeconds(2);               // 31 s after it printed
         f.Send(RealPrint);
         AssertPrintedExactly(f, 2);
     }

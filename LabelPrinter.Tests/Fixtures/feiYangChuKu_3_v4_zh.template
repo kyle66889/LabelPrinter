@@ -1,0 +1,297 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page
+        xmlns="http://cloudprint.cainiao.com/print"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://cloudprint.cainiao.com/print http://cloudprint-docs-resource.oss-cn-shanghai.aliyuncs.com/lpml_schema.xsd"
+        xmlns:editor="http://cloudprint.cainiao.com/schema/editor"
+        width="297" height="210"  splitable="false" >
+		<header height="0" >
+		</header>
+		<layout 
+            editor:_for_="1536822312133246"
+            
+            id="1536822312133838" width="297.00" height="16.56" left="0.54" top="0.56"  style="zIndex:3;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:26;align:center;valign:middle;">
+                <![CDATA[出库配货单]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536822511701142"
+            
+            id="1536822511706844" width="86.31" height="27.16" left="6.79" top="24.59"  style="zIndex:4;"><barcode type="code128" style="hideText:false;rotation:0"  ratioMode="keepRatio"><![CDATA[<%=_data.instructionNumber%>]]></barcode>
+		</layout>
+		<layout 
+            editor:_for_="1536822598141578"
+            
+            id="153682259814186" width="25.27" height="6.85" left="111.5" top="26.00"  style="zIndex:5;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;">
+                <![CDATA[客户标识:]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536822698509335"
+            
+            id="153682269850881" width="25.27" height="6.59" left="111.5" top="50.00"  style="zIndex:6;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;">
+                <![CDATA[收件人:]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536825276238655"
+            
+            id="1536825276238819" width="25.27" height="6.59" left="111.5" top="34.00"  style="zIndex:7;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;">
+                <![CDATA[客户编码:]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536825288327898"
+            
+            id="1536825288326512" width="25.27" height="7.38" left="111.5" top="42.00"  style="zIndex:8;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;">
+                <![CDATA[包裹类型:]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="153682532555185"
+            
+            id="1536825325551557" width="25.27" height="7.12" left="111.5" top="58.00"  style="zIndex:9;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;">
+                <![CDATA[电话:]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="153682532994375"
+            
+            id="1536825329943582" width="25.27" height="6.85" left="111.5" top="18.00"  style="zIndex:10;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;">
+                <![CDATA[配货单号:]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536825653215342"
+            
+            id="1536825653215627" width="84.00" height="6.59" left="7.56" top="16.83"  style="zIndex:11;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:14;align:center;">
+                <![CDATA[出库单号]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536825833799636"
+            
+            id="1536825833799679" width="152.79" height="6.06" left="137.77" top="26.00"  style="zIndex:12;">
+            <text  
+                style="fontFamily:Arial;fontSize:16;">
+                <![CDATA[<%=_data.nickName%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536826156575510"
+            
+            id="1536826156575740" width="155.44" height="6.85" left="132.77" top="50.00"  style="zIndex:13;">
+            <text  
+                style="fontFamily:Arial;fontSize:16;">
+                <![CDATA[<%=_data.contactName%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536826164784211"
+            
+            id="1536826164784428" width="151.74" height="7.38" left="137.77" top="34.00"  style="zIndex:14;">
+            <text  
+                style="fontFamily:Arial;fontSize:16;">
+                <![CDATA[<%=_data.userCode%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536826168824992"
+            
+            id="1536826168824113" width="161.52" height="7.12" left="126.77" top="58.00"  style="zIndex:15;">
+            <text  
+                style="fontFamily:Arial;fontSize:16;">
+                <![CDATA[<%=_data.phoneNumber%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="153682618041636"
+            
+            id="1536826180416293" width="147.50" height="7.20" left="137.51" top="42.00"  style="zIndex:16;">
+            <text  
+                style="fontFamily:Arial;fontSize:16;">
+                <![CDATA[<%=_data.instructionsTypeTL%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536826190415791"
+            
+            id="1536826190415216" width="153.60" height="6.32" left="137.77" top="18.18"  style="zIndex:17;">
+            <text  
+                style="fontFamily:Arial;fontSize:16;">
+                <![CDATA[<%=_data.distributionNumber%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1536826351064126"
+            
+            id="1536826351064414" width="86.91" height="7.12" left="5.56" top="91.81"  style="zIndex:18;">
+            <text  
+                style="fontFamily:Arial;fontSize:14;">
+                <![CDATA[<%=_data.createDate%>]]>
+            </text>
+        
+		</layout>
+		<footer height="0" >
+		</footer>
+		<layout 
+            editor:_for_="1537864986730766"
+            
+            id="1537864986732599" width="86.04" height="25.58" left="5.82" top="62.84"  style="zIndex:19;"><barcode type="code128" style="hideText:false;rotation:0"  ratioMode="keepRatio"><![CDATA[<%=_data.theThirdNumber%>]]></barcode>
+		</layout>
+		<layout 
+            editor:_for_="1564391877673856"
+            
+            id="1564391877673382" width="27.12" height="7.38" left="111.5" top="66.00"  style="zIndex:20;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;">
+                <![CDATA[客户备注 :]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1564391917161216"
+            
+            id="1564391917161327" width="142.06" height="28.28" left="138.90" top="66.74"  style="zIndex:21;">
+            <text  
+                style="fontFamily:Arial;fontSize:14;">
+                <![CDATA[<%=_data.userRemark%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1569312131284217"
+            
+            id="1569312131284998" width="84.53" height="6.59" left="6.98" top="55.43"  style="zIndex:22;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:14;align:center;">
+                <![CDATA[客户单号]]>
+            </text>
+        
+		</layout>
+		
+		
+		 <table width="94%"  left="5.56" top="100">  
+		    <tr>
+		        <th  width="37" height="10"> 
+			            <text  
+			                style="fontFamily:Arial;fontSize:12;align:center;valign:middle;">
+			                <![CDATA[SKU#]]>
+			            </text>
+		         </th>
+		         
+		         <th  width="47" height="10"> 
+		            <text  
+		                style="fontFamily:Arial;fontSize:12;align:center;valign:middle;">
+		                <![CDATA[UPC]]>
+		            </text>
+		         </th>
+		         
+		          <th  width="27" height="10"> 
+		            <text  
+		                style="fontFamily:Arial;fontSize:12;align:center;valign:middle;">
+		                <![CDATA[QTY]]>
+		            </text>
+		         </th>
+		         
+		          <th  width="37" height="10"> 
+		            <text  
+		                style="fontFamily:Arial;fontSize:12;align:center;valign:middle;">
+		                <![CDATA[LAC]]>
+		            </text>
+		         </th>
+		         
+		         <th  width="37" height="10"> 
+		            <text  style="fontFamily:Arial;fontSize:12;align:center;valign:middle;">
+		                <![CDATA[fnsku]]>
+		            </text>
+		         </th>
+		         
+		         <th  width="37" height="10"> 
+		            <text  style="fontFamily:Arial;fontSize:12;align:center;valign:middle;">
+		                <![CDATA[extraBarcode1]]>
+		            </text>
+		         </th>
+		         
+		         <th  width="37" height="10"> 
+		            <text  style="fontFamily:Arial;fontSize:12;align:center;valign:middle;">
+		                <![CDATA[extraBarcode2]]>
+		            </text>
+		         </th>
+		    </tr>
+		    
+       
+			 <% for(i=0;i<_data.details.length;i++) {%>
+			    <tr>
+			    <td style="padding=:0.5 0.5; "> 
+			      <text  style="fontFamily:Arial;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].upcBarcode%>]]>
+		          </text>   
+			    </td> 
+			  
+			  <td style="padding=:0.5 0.5; "> 
+			      <text  style="fontFamily:Arial;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].UPC%>]]>
+		          </text>   
+			    </td> 
+			    
+			    <td style="padding=:0.5 0.5; "> 
+			      <text  style="fontFamily:Arial;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].quantity%>]]>
+		          </text>   
+			    </td> <td style="padding=:0.5 0.5; "> 
+			      <text  style="fontFamily:Arial;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].shelfCode%>]]>
+		          </text>   
+			    </td> <td style="padding=:0.5 0.5; "> 
+			      <text  style="fontFamily:Arial;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].fnsku%>]]>
+		          </text>   
+			    </td> <td style="padding=:0.5 0.5; "> 
+			      <text  style="fontFamily:Arial;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].extraBarcode1%>]]>
+		          </text>   
+			    </td> <td style="padding=:0.5 0.5; "> 
+			      <text  style="fontFamily:Arial;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].extraBarcode2%>]]>
+		          </text>   
+			    </td> 
+			     </tr>
+			     
+            <%}%>
+			      
+			
+		
+		</table>
+		
+</page>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page
+        xmlns="http://cloudprint.cainiao.com/print"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://cloudprint.cainiao.com/print http://cloudprint-docs-resource.oss-cn-shanghai.aliyuncs.com/lpml_schema.xsd"
+        xmlns:editor="http://cloudprint.cainiao.com/schema/editor"
+        width="210" height="277"  splitable="true" >
+		<header height="0" >
+		</header>
+		<footer height="0" >
+		</footer>
+		<% for(i=0;i<_data.barcodeList.length;i++) {%>
+		<layout 
+            editor:_for_="1540366487988916"
+            
+            id="1540366487997597" width="60" height="14" left="<%=_data.barcodeList[i].barcodeLeft%>" top="<%=_data.barcodeList[i].barcodeTop%>"  style="zIndex:3;">
+            <barcode type="code128" style="opacity:1;hideText:true;rotation:0"  ratioMode="keepRatio">
+            <![CDATA[<%=_data.barcodeList[i].upcBarcode%>]]>
+            </barcode>
+		</layout>
+		<layout 
+            editor:_for_="1540366860729938"
+            
+            id="1540366860730304" width="59.12" height="4.47" left="<%=_data.barcodeList[i].markLeft%>" top="<%=_data.barcodeList[i].markTop%>"  style="zIndex:4;">
+            <text  
+                style="fontFamily:SimHei;fontSize:10;lineHeight:4;align:center;">
+                <![CDATA[<%=_data.barcodeList[i].mark%>]]>
+            </text>
+        
+		</layout>
+		<%}%>
+</page>

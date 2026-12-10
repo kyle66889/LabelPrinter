@@ -42,21 +42,20 @@ public static class CainiaoImagePrinter
             throw new InvalidOperationException($"Printer '{printerName}' is not available.");
         doc.DocumentName = documentName;
         doc.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
-        doc.DefaultPageSettings.PaperSize = PaperFor(prepared.Pages[0].Layout);
+        ApplyPageSettings(doc.DefaultPageSettings, prepared.Pages[0].Layout);
 
         var index = 0;
-        // Pages of one task may differ in size (e.g. label + packing slip), so set each one.
+        // Pages of one task may differ in size/orientation (e.g. landscape A4 pick list + 4x6 label), so set each one.
         doc.QueryPageSettings += (_, e) =>
         {
-            e.PageSettings.PaperSize = PaperFor(prepared.Pages[index].Layout);
+            ApplyPageSettings(e.PageSettings, prepared.Pages[index].Layout);
             e.PageSettings.Margins = new Margins(0, 0, 0, 0);
         };
         doc.PrintPage += (_, e) =>
         {
             var page = prepared.Pages[index];
             var area = ResolveDrawArea(e);
-            for (var i = 0; i < page.Images.Count; i++)
-                e.Graphics!.DrawImage(page.Images[i], Place(page.Layout, page.Layout.Images[i], area));
+            CainiaoPageRenderer.DrawPage(e.Graphics!, page.Layout, page.Images, area);
 
             index++;
             e.HasMorePages = index < prepared.Pages.Count;
@@ -67,14 +66,29 @@ public static class CainiaoImagePrinter
         PrintModel.RunSerialized(doc.Print);
     }
 
-    private static PaperSize PaperFor(CainiaoPage page) =>
-        new("Label", MmToHundredthsInch(page.WidthMm), MmToHundredthsInch(page.HeightMm));
+    internal static void ApplyPageSettings(PageSettings settings, CainiaoPage page)
+    {
+        // Only full sheets (A4/Letter) use the driver's landscape mode: office drivers expect the
+        // paper in portrait (width <= height) plus Landscape=true. Thermal drivers feed label stock
+        // by the paper size as given, so a 100x50 label must stay 100 wide x 50 long, unrotated —
+        // swapping it would make the driver feed 100 mm per label.
+        var landscape = page.IsA4 && page.WidthMm > page.HeightMm;
+        settings.Landscape = landscape;
+        var w = MmToHundredthsInch(landscape ? page.HeightMm : page.WidthMm);
+        var h = MmToHundredthsInch(landscape ? page.WidthMm : page.HeightMm);
+        settings.PaperSize = new PaperSize("Label", w, h);
+    }
+
+    internal static RectangleF NormalizePrintableArea(RectangleF printable, bool landscape) =>
+        landscape && printable.Height > printable.Width
+            ? new RectangleF(0, 0, printable.Height, printable.Width)
+            : new RectangleF(0, 0, printable.Width, printable.Height);
 
     private static RectangleF ResolveDrawArea(PrintPageEventArgs e)
     {
         var printable = e.PageSettings!.PrintableArea;
         if (printable.Width >= 1 && printable.Height >= 1)
-            return new RectangleF(0, 0, printable.Width, printable.Height);
+            return NormalizePrintableArea(printable, e.PageSettings.Landscape);
 
         var margins = e.MarginBounds;
         if (margins.Width >= 1 && margins.Height >= 1)

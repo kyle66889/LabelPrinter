@@ -268,7 +268,9 @@ public sealed class AppConfig
                 {
                     ["Enabled"] = CainiaoCompat.Enabled,
                     ["PrinterName"] = CainiaoCompat.PrinterName,
-                    ["PrintPreviews"] = CainiaoCompat.PrintPreviews
+                    ["PrintPreviews"] = CainiaoCompat.PrintPreviews,
+                    ["RouteA4Separately"] = CainiaoCompat.RouteA4Separately,
+                    ["A4PrinterName"] = CainiaoCompat.A4PrinterName
                 }
             }
         };
@@ -318,6 +320,11 @@ public sealed class CainiaoCompatConfig
     // 魔方's 一票一件 sends every label as preview=true; printing those straight away is what
     // operators expect. Turn off to only show the preview page (it still has a Print button).
     public bool PrintPreviews { get; set; } = true;
+
+    // When enabled, A4-sized pages (e.g. pick lists, A4 packing slips, UPC sheets) route to
+    // A4PrinterName while thermal labels stay on PrinterName. Off by default for compatibility.
+    public bool RouteA4Separately { get; set; } = false;
+    public string A4PrinterName { get; set; } = "";
 
     // Extra page hosts allowed to print besides *.fbdshipping.com and this PC, for a 魔方
     // reached another way: "10.0.0.5", "erp.example.com" or "*.example.com".

@@ -22,6 +22,9 @@ partial class SettingsForm
         lblMofangUrl = new Label();
         btnMofangTest = new Button();
         chkMofangPrintPreviews = new CheckBox();
+        chkMofangRouteA4 = new CheckBox();
+        lblMofangA4Printer = new Label();
+        cboMofangA4Printer = new ComboBox();
         lblLanguage = new Label();
         cboLanguage = new ComboBox();
         tlpFormats = new TableLayoutPanel();
@@ -81,6 +84,20 @@ partial class SettingsForm
         chkMofangPrintPreviews.Location = new Point(762, 44);
         chkMofangPrintPreviews.Text = "预览直接打印";
         //
+        // 魔方 A4 routing row (re-flowed in LayoutMofangRow)
+        //
+        chkMofangRouteA4.AutoSize = true;
+        chkMofangRouteA4.Location = new Point(110, 74);
+        chkMofangRouteA4.Text = "A4 单据单独分流";
+        chkMofangRouteA4.CheckedChanged += (_, _) => UpdateMofangA4Enabled();
+        lblMofangA4Printer.AutoSize = true;
+        lblMofangA4Printer.Location = new Point(250, 76);
+        lblMofangA4Printer.Text = "A4 打印机:";
+        cboMofangA4Printer.DropDownStyle = ComboBoxStyle.DropDownList;
+        cboMofangA4Printer.Location = new Point(320, 72);
+        cboMofangA4Printer.Size = new Size(260, 23);
+        cboMofangA4Printer.DropDownWidth = 320;
+        //
         // lblLanguage
         //
         lblLanguage.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -111,7 +128,7 @@ partial class SettingsForm
         // tlpFormats
         //
         tlpFormats.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        tlpFormats.Location = new Point(16, 76);
+        tlpFormats.Location = new Point(16, 106);
         tlpFormats.Size = new Size(876, 140);
         tlpFormats.ColumnCount = 9;
         tlpFormats.RowCount = 1;
@@ -235,7 +252,7 @@ partial class SettingsForm
         //
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(908, 506);
+        ClientSize = new Size(908, 536);
         Controls.Add(tabLog);
         Controls.Add(btnSave);
         Controls.Add(chkAllowLan);
@@ -244,6 +261,9 @@ partial class SettingsForm
         Controls.Add(btnSelfCheck);
         Controls.Add(cboLanguage);
         Controls.Add(lblLanguage);
+        Controls.Add(cboMofangA4Printer);
+        Controls.Add(lblMofangA4Printer);
+        Controls.Add(chkMofangRouteA4);
         Controls.Add(btnMofangTest);
         Controls.Add(chkMofangPrintPreviews);
         Controls.Add(lblMofangUrl);
@@ -252,7 +272,7 @@ partial class SettingsForm
         Controls.Add(chkMofangEnabled);
         Controls.Add(lblMofang);
         Controls.Add(lblHost);
-        MinimumSize = new Size(900, 530);
+        MinimumSize = new Size(900, 560);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Name = "SettingsForm";
         StartPosition = FormStartPosition.CenterScreen;
@@ -270,6 +290,9 @@ partial class SettingsForm
     private Label lblMofangUrl;
     private Button btnMofangTest;
     private CheckBox chkMofangPrintPreviews;
+    private CheckBox chkMofangRouteA4;
+    private Label lblMofangA4Printer;
+    private ComboBox cboMofangA4Printer;
     private Label lblLanguage;
     private ComboBox cboLanguage;
     private TableLayoutPanel tlpFormats;

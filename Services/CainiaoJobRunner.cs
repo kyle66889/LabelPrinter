@@ -21,24 +21,62 @@ public sealed class CainiaoTaskResolver
         _cacheFor = cacheFor ?? TimeSpan.FromMinutes(10);
     }
 
-    /// <summary>One page per document; a document's contents are drawn onto the first content's page size.</summary>
-    public IReadOnlyList<CainiaoPage> Resolve(CainiaoPrintTask task)
+    /// <summary>One or more pages per document (splitable templates may span pages); contents of one document merge onto its page.</summary>
+    public IReadOnlyList<CainiaoPage> Resolve(CainiaoPrintTask task) =>
+        ResolveByDocument(task).SelectMany(d => d).ToList();
+
+    /// <summary>The same pages as <see cref="Resolve"/>, grouped by the task document they come from (in order).</summary>
+    public IReadOnlyList<IReadOnlyList<CainiaoPage>> ResolveByDocument(CainiaoPrintTask task)
     {
-        var pages = new List<CainiaoPage>(task.Documents.Count);
+        var pages = new List<IReadOnlyList<CainiaoPage>>(task.Documents.Count);
         foreach (var document in task.Documents)
         {
-            CainiaoPage? page = null;
-            foreach (var content in document.Contents)
+            if (document.Contents.Count == 1)
             {
-                var parsed = CainiaoTemplate.Parse(FetchTemplate(content.TemplateUrl), content.Data);
-                page = page is null ? parsed : page with { Images = page.Images.Concat(parsed.Images).ToList() };
+                var content = document.Contents[0];
+                pages.Add(CainiaoTemplate.ParsePages(FetchTemplate(content.TemplateUrl), content.Data));
+                continue;
             }
 
-            pages.Add(page!);
+            var docPages = new List<CainiaoPage>();
+            foreach (var content in document.Contents)
+            {
+                var parsedPages = CainiaoTemplate.ParsePages(FetchTemplate(content.TemplateUrl), content.Data);
+                if (docPages.Count == 0)
+                {
+                    docPages.AddRange(parsedPages);
+                }
+                else if (SamePageSize(docPages[0], parsedPages[0]))
+                {
+                    var first = parsedPages[0];
+                    docPages[0] = Merge(docPages[0], first);
+                    for (var i = 1; i < parsedPages.Count; i++)
+                        docPages.Add(parsedPages[i]);
+                }
+                else
+                {
+                    // Different paper sizes or orientations inside one document must stay separate pages.
+                    docPages.AddRange(parsedPages);
+                }
+            }
+
+            pages.Add(docPages);
         }
 
         return pages;
     }
+
+    private static bool SamePageSize(CainiaoPage a, CainiaoPage b) =>
+        Math.Abs(a.WidthMm - b.WidthMm) <= 0.5 && Math.Abs(a.HeightMm - b.HeightMm) <= 0.5;
+
+    private static CainiaoPage Merge(CainiaoPage a, CainiaoPage b) => a with
+    {
+        Images = a.Images.Concat(b.Images).ToList(),
+        Texts = a.TextItems.Concat(b.TextItems).ToList(),
+        Barcodes = a.BarcodeItems.Concat(b.BarcodeItems).ToList(),
+        Lines = a.LineItems.Concat(b.LineItems).ToList(),
+        Tables = a.TableItems.Concat(b.TableItems).ToList()
+    };
 
     private string FetchTemplate(string url)
     {
@@ -64,8 +102,11 @@ public sealed class CainiaoTaskResolver
     }
 }
 
-/// <summary>A page ready to print: its layout plus one decoded image per <see cref="CainiaoPage.Images"/> entry.</summary>
-public sealed record CainiaoPreparedPage(CainiaoPage Layout, IReadOnlyList<Image> Images);
+/// <summary>
+/// A page ready to print: its layout plus one decoded image per <see cref="CainiaoPage.Images"/> entry.
+/// <paramref name="DocumentIndex"/> is the task document it came from (0-based).
+/// </summary>
+public sealed record CainiaoPreparedPage(CainiaoPage Layout, IReadOnlyList<Image> Images, int DocumentIndex = 0);
 
 /// <summary>Decoded pages for one task. Owns the bitmaps — dispose after printing.</summary>
 public sealed class CainiaoPreparedPrint : IDisposable
@@ -99,10 +140,11 @@ public sealed class CainiaoJobRunner
         var prepared = new List<CainiaoPreparedPage>();
         try
         {
-            foreach (var layout in _resolver.Resolve(task))
+            var byDocument = _resolver.ResolveByDocument(task);
+            foreach (var (layout, docIndex) in byDocument.SelectMany((pages, d) => pages.Select(p => (p, d))))
             {
                 var images = new List<Image>(layout.Images.Count);
-                prepared.Add(new CainiaoPreparedPage(layout, images));
+                prepared.Add(new CainiaoPreparedPage(layout, images, docIndex));
                 foreach (var box in layout.Images)
                 {
                     byte[] bytes;

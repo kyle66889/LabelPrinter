@@ -266,4 +266,245 @@ public class CainiaoPrintQueueTests
             File.Delete(path);
         }
     }
+
+    [Theory]
+    [InlineData(297, 210, true)]  // landscape A4 (distributeOrder, feiYangChuKu)
+    [InlineData(210, 297, true)]  // portrait A4 (IMG_A4_27)
+    [InlineData(210, 277, true)]  // A4 UPC sheet (10_upcBarcode)
+    [InlineData(100, 150, false)] // 4x6 thermal (CUSTOME_IMG, chuKu)
+    [InlineData(102, 152, false)] // 4x6 thermal (18_distributeOrderBoxNumber, slmQingDian)
+    [InlineData(100, 152, false)] // 4x6 thermal (expressLabel)
+    public void CainiaoPage_IsA4_distinguishes_full_sheet_templates_from_thermal_labels(double w, double h, bool expected)
+    {
+        var page = new CainiaoPage(w, h, Array.Empty<CainiaoImageBox>());
+        Assert.Equal(expected, page.IsA4);
+    }
+
+    [Fact]
+    public void ChoosePrinterForPage_routes_A4_when_enabled_and_never_falls_back_to_thermal()
+    {
+        var installed = new[] { "BIXOLON XD3", "HP LaserJet", "Canon A4" };
+
+        // Routing OFF -> always falls back to thermal configured printer
+        Assert.Equal("BIXOLON XD3",
+            CainiaoPrintQueue.ChoosePrinterForPage(null, isA4: true, "BIXOLON XD3", routeA4Separately: false, "HP LaserJet", installed));
+
+        // Routing ON + thermal page -> thermal printer
+        Assert.Equal("BIXOLON XD3",
+            CainiaoPrintQueue.ChoosePrinterForPage(null, isA4: false, "BIXOLON XD3", routeA4Separately: true, "HP LaserJet", installed));
+
+        // Routing ON + A4 page + null requested -> A4 printer
+        Assert.Equal("HP LaserJet",
+            CainiaoPrintQueue.ChoosePrinterForPage(null, isA4: true, "BIXOLON XD3", routeA4Separately: true, "HP LaserJet", installed));
+
+        // Routing ON + A4 page + requested equals thermal printer -> still routes to A4 printer
+        Assert.Equal("HP LaserJet",
+            CainiaoPrintQueue.ChoosePrinterForPage("BIXOLON XD3", isA4: true, "BIXOLON XD3", routeA4Separately: true, "HP LaserJet", installed));
+
+        // Routing ON + A4 page + any other requested printer -> still the configured A4 printer
+        Assert.Equal("HP LaserJet",
+            CainiaoPrintQueue.ChoosePrinterForPage("Canon A4", isA4: true, "BIXOLON XD3", routeA4Separately: true, "HP LaserJet", installed));
+
+        // Routing ON + no thermal printer configured, 魔方 names its label printer -> A4 printer, never thermal
+        Assert.Equal("HP LaserJet",
+            CainiaoPrintQueue.ChoosePrinterForPage("BIXOLON XD3", isA4: true, "", routeA4Separately: true, "HP LaserJet", installed));
+        Assert.Equal("HP LaserJet",
+            CainiaoPrintQueue.ChoosePrinterForPage("bixolon xd3 (copy 1)", isA4: true, "BIXOLON XD3", routeA4Separately: true, "HP LaserJet",
+                new[] { "BIXOLON XD3", "bixolon xd3 (copy 1)", "HP LaserJet" }));
+
+        // Routing ON + A4 page + missing/uninstalled A4 printer -> null (do NOT misprint on thermal)
+        Assert.Null(
+            CainiaoPrintQueue.ChoosePrinterForPage(null, isA4: true, "BIXOLON XD3", routeA4Separately: true, "Unplugged A4", installed));
+        Assert.Null(
+            CainiaoPrintQueue.ChoosePrinterForPage(null, isA4: true, "BIXOLON XD3", routeA4Separately: true, "", installed));
+    }
+
+    [Fact]
+    public void Queue_splits_mixed_A4_and_thermal_pages_across_both_printers_when_routing_enabled()
+    {
+        var printed = new List<(string Printer, int Pages)>();
+        var a4Page = new CainiaoPreparedPage(new CainiaoPage(297, 210, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>());
+        var thermalPage = new CainiaoPreparedPage(new CainiaoPage(100, 150, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>());
+
+        using var queue = new CainiaoPrintQueue(
+            configuredPrinter: () => "BIXOLON XD3",
+            installedPrinters: () => new[] { "BIXOLON XD3", "HP LaserJet" },
+            prepare: _ => new CainiaoPreparedPrint(new[] { a4Page, thermalPage }),
+            print: (prep, printer) => { lock (printed) printed.Add((printer, prep.Pages.Count)); },
+            log: _ => { },
+            reportFailure: (_, _, _, _) => { },
+            beginJob: _ => true,
+            endJob: () => { },
+            routeA4Separately: () => true,
+            a4Printer: () => "HP LaserJet");
+
+        Assert.True(queue.TryEnqueue(Command(null), out _));
+
+        Assert.True(SpinWait.SpinUntil(() => { lock (printed) return printed.Count == 2; }, TimeSpan.FromSeconds(5)));
+        Assert.Equal(("HP LaserJet", 1), printed[0]);
+        Assert.Equal(("BIXOLON XD3", 1), printed[1]);
+    }
+
+    [Fact]
+    public void A_partly_printed_split_task_reports_only_the_unprinted_documents_for_retry()
+    {
+        const string twoDocs = """
+            {"cmd":"print","requestID":"r","task":{"taskID":"t2","preview":false,"printer":null,
+              "documents":[{"documentID":"label","contents":[{"templateURL":"http://x/label","data":{"n":1}}]},
+                           {"documentID":"slip","contents":[{"templateURL":"http://x/slip","data":{"n":2}}]}]}}
+            """;
+        var thermalPage = new CainiaoPreparedPage(new CainiaoPage(100, 150, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>(), 0);
+        var a4Page = new CainiaoPreparedPage(new CainiaoPage(297, 210, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>(), 1);
+        var printed = new List<string>();
+        var failures = new List<(string Reason, string Target, string? Detail, string Payload)>();
+        var finished = new List<string?>();
+
+        using var queue = new CainiaoPrintQueue(
+            configuredPrinter: () => "BIXOLON XD3",
+            installedPrinters: () => new[] { "BIXOLON XD3", "HP LaserJet" },
+            prepare: _ => new CainiaoPreparedPrint(new[] { thermalPage, a4Page }),
+            print: (_, printer) =>
+            {
+                if (printer == "HP LaserJet")
+                    throw new IOException("HP offline");
+                lock (printed) printed.Add(printer);
+            },
+            log: _ => { },
+            reportFailure: (reason, target, detail, payload) => { lock (failures) failures.Add((reason, target, detail, payload)); },
+            beginJob: _ => true,
+            endJob: () => { },
+            onFinished: (_, failure) => { lock (finished) finished.Add(failure); },
+            routeA4Separately: () => true,
+            a4Printer: () => "HP LaserJet");
+
+        Assert.True(queue.TryEnqueue(twoDocs, out _));
+
+        Assert.True(SpinWait.SpinUntil(() => { lock (finished) return finished.Count == 1; }, TimeSpan.FromSeconds(5)));
+        Assert.Equal(new[] { "BIXOLON XD3" }, printed);
+        var failure = Assert.Single(failures);
+        Assert.Equal(CainiaoFailure.PartialPrint, failure.Reason);
+        Assert.Equal(CainiaoFailure.PartialPrint, finished[0]);
+        Assert.Equal("http://x/slip", failure.Target);
+        Assert.Contains("BIXOLON XD3", failure.Detail);
+
+        // The retry command keeps only the A4 slip, so it never prints the label a second time.
+        var retry = CainiaoProtocol.ReadPrintTask(CainiaoProtocol.Parse(failure.Payload).Root);
+        Assert.Equal("slip", Assert.Single(retry.Documents).DocumentId);
+    }
+
+    [Fact]
+    public void A_split_task_whose_first_batch_fails_reports_the_whole_command()
+    {
+        var thermalPage = new CainiaoPreparedPage(new CainiaoPage(100, 150, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>(), 0);
+        var a4Page = new CainiaoPreparedPage(new CainiaoPage(297, 210, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>(), 0);
+        var failures = new List<(string Reason, string Payload)>();
+
+        using var queue = new CainiaoPrintQueue(
+            configuredPrinter: () => "BIXOLON XD3",
+            installedPrinters: () => new[] { "BIXOLON XD3", "HP LaserJet" },
+            prepare: _ => new CainiaoPreparedPrint(new[] { thermalPage, a4Page }),
+            print: (_, _) => throw new IOException("paper jam"),
+            log: _ => { },
+            reportFailure: (reason, _, _, payload) => { lock (failures) failures.Add((reason, payload)); },
+            beginJob: _ => true,
+            endJob: () => { },
+            routeA4Separately: () => true,
+            a4Printer: () => "HP LaserJet");
+
+        var command = Command(null);
+        Assert.True(queue.TryEnqueue(command, out _));
+
+        Assert.True(SpinWait.SpinUntil(() => { lock (failures) return failures.Count == 1; }, TimeSpan.FromSeconds(5)));
+        Assert.Equal(CainiaoFailure.PrintFailed, failures[0].Reason);
+        Assert.Equal(command, failures[0].Payload);
+    }
+
+    [Fact]
+    public void Queue_fails_with_NoPrinter_instead_of_misprinting_A4_to_thermal_when_A4_printer_missing()
+    {
+        var printed = new List<string>();
+        var failures = new List<string>();
+        var a4Page = new CainiaoPreparedPage(new CainiaoPage(297, 210, Array.Empty<CainiaoImageBox>()), Array.Empty<System.Drawing.Bitmap>());
+
+        using var queue = new CainiaoPrintQueue(
+            configuredPrinter: () => "BIXOLON XD3",
+            installedPrinters: () => new[] { "BIXOLON XD3" },
+            prepare: _ => new CainiaoPreparedPrint(new[] { a4Page }),
+            print: (_, printer) => { lock (printed) printed.Add(printer); },
+            log: _ => { },
+            reportFailure: (reason, _, _, _) => { lock (failures) failures.Add(reason); },
+            beginJob: _ => true,
+            endJob: () => { },
+            routeA4Separately: () => true,
+            a4Printer: () => "Missing LaserJet");
+
+        Assert.True(queue.TryEnqueue(Command(null), out _));
+
+        Assert.True(SpinWait.SpinUntil(() => { lock (failures) return failures.Count == 1; }, TimeSpan.FromSeconds(5)));
+        Assert.Equal(CainiaoFailure.NoPrinter, failures[0]);
+        Assert.Empty(printed);
+    }
+
+    [Fact]
+    public void Listener_preview_routes_A4_to_A4_printer_and_refuses_when_A4_printer_is_missing()
+    {
+        const string a4Template = """
+            <page width="297" height="210">
+              <layout left="5" top="5" width="287" height="200">
+                <text>Pick List</text>
+              </layout>
+            </page>
+            """;
+        const string cmd = """
+            {"cmd":"print","requestID":"r1","task":{"taskID":"t-a4","preview":true,"printer":null,
+              "documents":[{"contents":[{"templateURL":"http://x/a4.template","data":{}}]}]}}
+            """;
+
+        var printed = new List<string>();
+        using var okListener = new CainiaoCompatListener(
+            new CainiaoCompatConfig
+            {
+                Enabled = true,
+                PrinterName = "BIXOLON XD3",
+                PrintPreviews = true,
+                RouteA4Separately = true,
+                A4PrinterName = "HP LaserJet"
+            },
+            log: _ => { },
+            installedPrinters: () => new[] { "BIXOLON XD3", "HP LaserJet" },
+            fetchText: _ => a4Template,
+            fetchBytes: _ => Array.Empty<byte>(),
+            print: (_, printer) => { lock (printed) printed.Add(printer); },
+            reportFailure: (_, _, _, _) => { },
+            queueStorePath: null);
+
+        var okResp = okListener.HandleMessage(cmd, origin: null);
+        Assert.Contains("\"status\":\"success\"", okResp);
+        Assert.True(SpinWait.SpinUntil(() => { lock (printed) return printed.Count == 1; }, TimeSpan.FromSeconds(5)));
+        Assert.Equal("HP LaserJet", printed[0]);
+
+        // Now with A4 printer unplugged: preview must NOT auto-print to the thermal printer
+        var badPrinted = new List<string>();
+        using var missingA4Listener = new CainiaoCompatListener(
+            new CainiaoCompatConfig
+            {
+                Enabled = true,
+                PrinterName = "BIXOLON XD3",
+                PrintPreviews = true,
+                RouteA4Separately = true,
+                A4PrinterName = "Unplugged HP"
+            },
+            log: _ => { },
+            installedPrinters: () => new[] { "BIXOLON XD3" },
+            fetchText: _ => a4Template,
+            fetchBytes: _ => Array.Empty<byte>(),
+            print: (_, printer) => { lock (badPrinted) badPrinted.Add(printer); },
+            reportFailure: (_, _, _, _) => { },
+            queueStorePath: null);
+
+        var missingResp = missingA4Listener.HandleMessage(cmd, origin: null);
+        Assert.Contains("\"status\":\"success\"", missingResp);
+        Assert.Equal(0, missingA4Listener.PendingJobs);
+        Assert.Empty(badPrinted);
+    }
 }

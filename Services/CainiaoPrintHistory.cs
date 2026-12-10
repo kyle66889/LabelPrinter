@@ -5,7 +5,8 @@ namespace LabelPrinter.Services;
 /// rebuilds the listener).
 ///
 /// Duplicate guard: the same label (same template + data) is sent to the printer at most once
-/// per <see cref="DuplicateWindow"/>, whichever way it arrives — a real print, a preview that is
+/// while it is queued or printing and for <see cref="DuplicateWindow"/> after it printed (not after
+/// it was queued: a long queue must not let a re-click through), whichever way it arrives — a real print, a preview that is
 /// auto-printed, the preview page's Print button, a repeat click. Printing one label too few is
 /// recoverable (the operator sees "already printed" and can print again after the window);
 /// printing it twice puts a second shipping label into circulation. A print that FAILS is
@@ -16,11 +17,21 @@ namespace LabelPrinter.Services;
 public sealed class CainiaoPrintHistory
 {
     public static readonly TimeSpan DuplicateWindow = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Safety net for a queued label whose job never reports back (it should always do so):
+    /// after this long it stops blocking re-prints.
+    /// </summary>
+    public static readonly TimeSpan MaxPending = TimeSpan.FromMinutes(30);
+
     private const int MaxOutcomes = 500;
 
     private readonly Func<DateTime> _now;
     private readonly object _gate = new();
-    private readonly Dictionary<string, DateTime> _recent = new(StringComparer.Ordinal);
+
+    // Pending = queued or printing: always a duplicate, however long the queue takes. Once it
+    // printed, At is the print time and the window runs from there.
+    private readonly Dictionary<string, (DateTime At, bool Pending)> _recent = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> _outcomes = new(StringComparer.Ordinal);
     private readonly Queue<string> _outcomeOrder = new();
 
@@ -32,28 +43,43 @@ public sealed class CainiaoPrintHistory
             .Select(c => c.TemplateUrl + "\u0001" + (c.Data?.GetRawText() ?? "")));
 
     /// <summary>
-    /// Records that this label is about to be printed. False when the same label was already
-    /// sent within the window; <paramref name="ago"/> then says how long ago.
+    /// Records that this label is queued to print. False when the same label is still queued or
+    /// printing, or printed within the window; <paramref name="ago"/> then says how long ago it
+    /// was queued (<paramref name="pending"/> true) or printed.
     /// </summary>
-    public bool TryRegister(CainiaoPrintTask task, out TimeSpan ago)
+    public bool TryRegister(CainiaoPrintTask task, out TimeSpan ago, out bool pending)
     {
         var key = Signature(task);
         var now = _now();
         lock (_gate)
         {
-            foreach (var old in _recent.Where(kv => now - kv.Value > DuplicateWindow).Select(kv => kv.Key).ToList())
+            foreach (var old in _recent.Where(kv => now - kv.Value.At > (kv.Value.Pending ? MaxPending : DuplicateWindow))
+                         .Select(kv => kv.Key).ToList())
                 _recent.Remove(old);
 
-            if (_recent.TryGetValue(key, out var at))
+            if (_recent.TryGetValue(key, out var entry))
             {
-                ago = now - at;
+                ago = now - entry.At;
+                pending = entry.Pending;
                 return false;
             }
 
-            _recent[key] = now;
+            _recent[key] = (now, true);
             ago = TimeSpan.Zero;
+            pending = false;
             return true;
         }
+    }
+
+    public bool TryRegister(CainiaoPrintTask task, out TimeSpan ago) => TryRegister(task, out ago, out _);
+
+    /// <summary>The label went to the printer: the duplicate window starts now.</summary>
+    public void MarkPrinted(CainiaoPrintTask task)
+    {
+        var key = Signature(task);
+        var now = _now();
+        lock (_gate)
+            _recent[key] = (now, false);
     }
 
     /// <summary>Undoes <see cref="TryRegister"/> for a label that did not print (failed / not queued).</summary>
