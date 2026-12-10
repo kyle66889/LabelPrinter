@@ -11,6 +11,13 @@ public static class CainiaoFailure
     public const string BusyTimeout = "busy_timeout";
     public const string PrintFailed = "print_failed";
     public const string QueueFull = "queue_full";
+
+    /// <summary>
+    /// A task split across printers (A4 routing) where some batches printed and a later one
+    /// failed. The reported command holds only the documents still to print, so a retry never
+    /// prints the finished part again; the original task still counts as printed.
+    /// </summary>
+    public const string PartialPrint = "partial_print";
 }
 
 /// <summary>

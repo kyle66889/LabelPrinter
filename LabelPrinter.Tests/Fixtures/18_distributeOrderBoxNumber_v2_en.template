@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page
+        xmlns="http://cloudprint.cainiao.com/print"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://cloudprint.cainiao.com/print http://cloudprint-docs-resource.oss-cn-shanghai.aliyuncs.com/lpml_schema.xsd"
+        xmlns:editor="http://cloudprint.cainiao.com/schema/editor"
+        width="102" height="152"  splitable="false" >
+		<header height="0" >
+		</header>
+		<footer height="0" >
+		</footer>
+		<layout 
+            editor:_for_="1547270577446201"
+            
+            id="1547270577452276" width="81.27" height="22.94" left="4.68" top="9.67"  style="zIndex:3;"><barcode type="code128" style="hideText:true;rotation:0"  ratioMode="keepRatio"><![CDATA[<%=_data.instructionNumber%>]]></barcode>
+		</layout>
+		<layout 
+            editor:_for_="1547270600029574"
+            
+            id="1547270600029154" width="91.15" height="8.44" left="7.68" top="33.370000000000005"  style="zIndex:4;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:20;">
+                <![CDATA[<%=_data.instructionNumber%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="154727066934915"
+            
+            id="1547270669348940" width="35.59" height="25.16" left="7.68" top="55.56"  style="zIndex:5;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:70;valign:bottom;">
+                <![CDATA[<%=_data.numberCode%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="154727074298161"
+            
+            id="1547270742980517" width="41.84" height="19.77" left="46.3" top="55.56"  style="zIndex:7;"><barcode type="code128" style="hideText:true;rotation:0"  ratioMode="keepRatio"><![CDATA[<%=_data.numberCode%>]]></barcode>
+		</layout>
+		<layout 
+            editor:_for_="1547270772869150"
+            
+            id="1547270772869198" width="74.92" height="19.77" left="3.6799999999999997" top="93.3"  style="zIndex:8;"><barcode type="code128" style="hideText:true;rotation:0"  ratioMode="keepRatio"><![CDATA[<%=_data.distributionNumber%>]]></barcode>
+		</layout>
+		<layout 
+            editor:_for_="1547270801620213"
+            
+            id="1547270801620227" width="91.15" height="8.44" left="7.68" top="114.52"  style="zIndex:9;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:20;">
+                <![CDATA[<%=_data.distributionNumber%>]]>
+            </text>
+        
+		</layout>
+		
+		
+		<layout 
+            editor:_for_="1547270801620213"
+            
+            id="1547270801620227" width="91.15" height="8.44" left="7.68" top="130"  style="zIndex:9;">
+            <text  
+                style="fontFamily:Arial;fontWeight:bold;fontSize:16;">
+                <![CDATA[<%=_data.sku%>]]>
+            </text>
+        
+		</layout>
+</page>

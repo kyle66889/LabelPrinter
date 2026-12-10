@@ -29,6 +29,7 @@ public class CainiaoCompatListenerTests
         public readonly CainiaoCompatListener Listener;
         public readonly int Port = FreePort();
         public volatile bool FailPrints;
+        public ManualResetEventSlim? HoldPrints;
 
         public Fixture(string configuredPrinter = "Configured Printer", bool printPreviews = false, CainiaoPrintHistory? history = null)
         {
@@ -42,6 +43,7 @@ public class CainiaoCompatListenerTests
                 fetchBytes: _ => CainiaoJobRunnerTests.PngBytes(),
                 print: (_, printer) =>
                 {
+                    HoldPrints?.Wait(TimeSpan.FromSeconds(10));
                     if (FailPrints)
                         throw new IOException("paper jam");
                     lock (PrintedTo) PrintedTo.Add(printer);
@@ -219,6 +221,7 @@ public class CainiaoCompatListenerTests
 
         f.Send(CainiaoProtocolTests.RealPrintCommand);                                  // preview → auto-print
         Assert.Equal("success", f.Send(RealPrint).GetProperty("status").GetString());  // real print of the same label
+        AssertPrintedExactly(f, 1);                                                     // the window runs from here
         clock = clock.AddSeconds(29);
         Assert.Equal("success", f.Send(RealPrint).GetProperty("status").GetString());  // clicked again
         f.Send(CainiaoProtocolTests.RealPrintCommand);                                  // previewed again
@@ -229,6 +232,82 @@ public class CainiaoCompatListenerTests
         clock = clock.AddSeconds(2);                                                    // 31 s after the print
         f.Send(RealPrint);
         AssertPrintedExactly(f, 2);
+    }
+
+    [Fact]
+    public void A_label_still_waiting_in_the_queue_is_a_duplicate_however_long_it_waits()
+    {
+        var clock = new DateTime(2026, 12, 7, 8, 0, 0, DateTimeKind.Utc);
+        using var hold = new ManualResetEventSlim(false);
+        using var f = new Fixture(history: new CainiaoPrintHistory(() => clock)) { HoldPrints = hold };
+
+        f.Send(RealPrint);                         // queued, printer still busy
+        clock = clock.AddSeconds(90);              // long backlog: operator clicks again
+        f.Send(RealPrint);
+        Assert.Contains(f.Logs, l => l.Contains("SKIP duplicate") && l.Contains("still queued"));
+
+        hold.Set();
+        AssertPrintedExactly(f, 1);
+
+        clock = clock.AddSeconds(29);              // 29 s after it printed: still held back
+        f.Send(RealPrint);
+        AssertPrintedExactly(f, 1);
+
+        clock = clock.AddSeconds(2);               // 31 s after it printed
+        f.Send(RealPrint);
+        AssertPrintedExactly(f, 2);
+    }
+
+    // Real 魔方 data: an image URL with several query parameters and Chinese text. Re-serializing
+    // the command (preview → real print, failure-list retry) escapes these as & / \uXXXX.
+    private static readonly string PreviewWithEscapes = CainiaoProtocolTests.RealPrintCommand
+        .Replace("x_scale1.500_.png", "x.png?w=100&h=150")
+        .Replace("\"autoWidth\":\"100\"", "\"autoWidth\":\"100\",\"receiver\":\"张三\"");
+
+    [Fact]
+    public void Signature_compares_data_by_value_not_by_how_it_was_escaped()
+    {
+        CainiaoPrintTask Task(string command) => CainiaoProtocol.ReadPrintTask(CainiaoProtocol.Parse(command).Root);
+
+        var original = CainiaoPrintHistory.Signature(Task(PreviewWithEscapes));
+
+        Assert.Equal(original, CainiaoPrintHistory.Signature(Task(CainiaoWsClient.AsRealPrint(PreviewWithEscapes))));
+        Assert.Equal(original, CainiaoPrintHistory.Signature(Task(PreviewWithEscapes.Replace("\"张三\"", "\"\\u5F20\\u4E09\""))));
+        Assert.Equal(original, CainiaoPrintHistory.Signature(Task(PreviewWithEscapes.Replace(",\"receiver\"", " ,  \"receiver\""))));
+        Assert.NotEqual(original, CainiaoPrintHistory.Signature(Task(PreviewWithEscapes.Replace("张三", "李四"))));
+    }
+
+    [Fact]
+    public void An_auto_printed_preview_with_escaped_data_can_print_again_after_30_seconds()
+    {
+        var clock = new DateTime(2026, 12, 7, 8, 0, 0, DateTimeKind.Utc);
+        using var f = new Fixture(printPreviews: true, history: new CainiaoPrintHistory(() => clock));
+
+        f.Send(PreviewWithEscapes);
+        AssertPrintedExactly(f, 1);
+
+        clock = clock.AddSeconds(29);
+        f.Send(PreviewWithEscapes);
+        AssertPrintedExactly(f, 1);
+
+        clock = clock.AddSeconds(2);                                   // 31 s after it printed
+        f.Send(PreviewWithEscapes);
+        AssertPrintedExactly(f, 2);
+    }
+
+    [Fact]
+    public void A_failed_auto_printed_preview_with_escaped_data_can_be_retried_at_once()
+    {
+        using var f = new Fixture(printPreviews: true) { FailPrints = true };
+
+        f.Send(PreviewWithEscapes);
+        string? failure = null;
+        Assert.True(SpinWait.SpinUntil(() => f.Listener.TryGetOutcome("taskId9e2935e9", out failure), TimeSpan.FromSeconds(5)));
+        Assert.NotNull(failure);
+
+        f.FailPrints = false;
+        f.Send(PreviewWithEscapes);
+        AssertPrintedExactly(f, 1);
     }
 
     [Fact]

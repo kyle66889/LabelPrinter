@@ -63,8 +63,8 @@ public class LodopQueueStoreTests
                 lock (printed) return printed.Contains("%PDF-1.4\nhttp://restored.pdf");
             }, TimeSpan.FromSeconds(5)));
 
-            // Completed job removed from disk
-            Assert.Empty(new LodopQueueStore(storePath).Load());
+            // Completed job removed from disk (the queue removes it just after printing)
+            Assert.True(SpinWait.SpinUntil(() => new LodopQueueStore(storePath).Load().Count == 0, TimeSpan.FromSeconds(5)));
         }
         finally
         {

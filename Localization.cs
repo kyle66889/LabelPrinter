@@ -39,6 +39,11 @@ public static class L
         ["mofang.printPreviews.tip"] = (
             "魔方一票一件发来的是\"预览\"命令。勾选：直接出纸，弹出的窗口显示已发送并自动关闭；不勾：只弹出预览，点页面上的\"打印\"按钮才出纸。",
             "魔方 一票一件 sends labels as \"preview\". Ticked: print right away; the popup confirms and closes. Unticked: only show the preview, print with its Print button."),
+        ["mofang.routeA4"] = ("A4 单据单独分流", "Route A4 separately"),
+        ["mofang.a4Printer"] = ("A4 打印机:", "A4 Printer:"),
+        ["mofang.routeA4.tip"] = (
+            "勾选后，A4 配货单/出库单/条码纸会自动发往指定的 A4 打印机，4×6 面单仍走热敏机；若未选或拔掉 A4 打印机，不会误打到热敏机。",
+            "When ticked, A4 sheets (pick lists, A4 packing slips, UPC sheets) route to the chosen A4 printer while thermal labels stay on the main printer. A4 sheets will not fall back to the thermal printer if the A4 printer is missing."),
         ["enable"] = ("启用", "Enable"),
         ["col.default"] = ("默认", "Default"),
         ["col.size"] = ("尺寸", "Size"),
@@ -82,6 +87,7 @@ public static class L
         ["fail.template_fetch_failed"] = ("下载魔方模板失败", "Failed to fetch 魔方 template"),
         ["fail.template_unsupported"] = ("魔方模板不支持", "Unsupported 魔方 template"),
         ["fail.image_fetch_failed"] = ("下载面单图片失败", "Failed to fetch label image"),
+        ["fail.partial_print"] = ("部分已打印，其余失败（重打只打未打印部分）", "Partly printed — retry prints only the rest"),
         ["fail.source.cainiao"] = ("[魔方] ", "[魔方] "),
         ["msg.mofangNotRunning"] = ("魔方兼容服务未运行，无法重新打印魔方的记录。请先在上方启用并保存。", "The 魔方 compatibility service isn't running — enable and save it above first."),
         ["msg.mofangNoPrinter"] = ("请先为魔方兼容选择打印机。", "Choose a printer for 魔方 Support first."),

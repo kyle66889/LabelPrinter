@@ -42,6 +42,8 @@ public class AppConfigTests
 
         Assert.True(config.CainiaoCompat.Enabled);
         Assert.Equal("BIXOLON XD3-40d - BPL-Z", config.CainiaoCompat.PrinterName);
+        Assert.False(config.CainiaoCompat.RouteA4Separately);
+        Assert.Equal("", config.CainiaoCompat.A4PrinterName);
     }
 
     [Fact]
@@ -183,6 +185,45 @@ public class AppConfigTests
 
         Assert.Single(errors);
         Assert.Contains(config.LabelFormats[1].Port.ToString(), errors[0]);
+    }
+
+    [Fact]
+    public void Save_keeps_the_hand_edited_allowed_origins()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "LabelPrinterTests", Guid.NewGuid().ToString("N"), "appsettings.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var config = new AppConfig { LabelFormats = AppConfig.CreateDefaultFormats() };
+        config.CainiaoCompat.AllowedOrigins.Add("*.example.com");
+        config.CainiaoCompat.RouteA4Separately = true;
+
+        config.SaveTo(path);
+
+        var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path)).RootElement
+            .GetProperty("LabelPrinter").GetProperty("CainiaoCompat");
+        Assert.Equal("*.example.com", saved.GetProperty("AllowedOrigins")[0].GetString());
+        Assert.True(saved.GetProperty("RouteA4Separately").GetBoolean());
+    }
+
+    [Fact]
+    public void ValidateFormats_requires_a_separate_A4_printer_when_A4_routing_is_on()
+    {
+        var config = new AppConfig { LabelFormats = AppConfig.CreateDefaultFormats() };
+        config.CainiaoCompat.Enabled = true;
+        config.CainiaoCompat.PrinterName = "BIXOLON XD3";
+        config.CainiaoCompat.RouteA4Separately = true;
+
+        config.CainiaoCompat.A4PrinterName = "";
+        Assert.Contains(config.ValidateFormats(), e => e.Contains("A4"));
+
+        config.CainiaoCompat.A4PrinterName = "bixolon xd3";
+        Assert.Contains(config.ValidateFormats(), e => e.Contains("同一台"));
+
+        config.CainiaoCompat.A4PrinterName = "HP LaserJet";
+        Assert.Empty(config.ValidateFormats());
+
+        config.CainiaoCompat.RouteA4Separately = false;
+        config.CainiaoCompat.A4PrinterName = "";
+        Assert.Empty(config.ValidateFormats());
     }
 
     [Fact]

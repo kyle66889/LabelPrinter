@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page
+        xmlns="http://cloudprint.cainiao.com/print"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://cloudprint.cainiao.com/print http://cloudprint-docs-resource.oss-cn-shanghai.aliyuncs.com/lpml_schema.xsd"
+        xmlns:editor="http://cloudprint.cainiao.com/schema/editor"
+        width="100" height="150"  splitable="true" >
+		<layout 
+            editor:_for_="1528373365180892"
+            
+            id="1528373365186626" width="73.87" height="14.48" left="7.09" top="4.70"  style="zIndex:1;"><barcode type="code128" style="opacity:1;hideText:true;rotation:0"  ratioMode="keepRatio"><![CDATA[<%=_data.instructionNumber%>]]></barcode>
+		</layout>
+		<layout 
+            editor:_for_="1528373919860172"
+            
+            id="1528373919861265" width="67.60" height="5.00" left="21.38" top="20.58"  style="zIndex:2;">
+            <text  
+                style="fontFamily:SimHei;fontWeight:bold;fontSize:12;">
+                <![CDATA[<%=_data.instructionNumber%>]]>
+            </text>
+        
+		</layout>
+		
+			<layout 
+            editor:_for_="153744066216260"
+            
+            id="1537440662162236" width="14.68" height="6.59" left="81.88" top="10.53"  style="zIndex:22;">
+            <text  
+                style="fontFamily:黑体;fontWeight:bold;fontSize:14;align:right;">
+                <![CDATA[<%=_data.numberCode%>]]>
+            </text>
+        
+		</layout>
+		
+		<layout 
+            editor:_for_="1528526471771542"
+            
+            id="1528526471771353" width="13.62" height="5.00" left="5.25" top="28.79"  style="zIndex:3;">
+            <text  
+                style="fontFamily:SimHei;fontSize:10;">
+                <![CDATA[收件人:
+
+]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1528527730746522"
+            
+            id="1528527730747490" width="24.20" height="5.00" left="47.31" top="28.79"  style="zIndex:4;">
+            <text  
+                style="fontFamily:黑体;fontSize:10;">
+                <![CDATA[电话: 
+ 
+]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1528527800612776"
+            
+            id="1528527800612230" width="9.92" height="5.00" left="5.77" top="35.14"  style="zIndex:5;">
+            <text  
+                style="fontFamily:SimHei;fontSize:10;">
+                <![CDATA[USPS: 
+]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1528527909635998"
+            
+            id="1528527909635364" width="14.42" height="5.00" left="5.49" top="42.02"  style="zIndex:6;">
+            <text  
+                style="fontFamily:SimHei;fontSize:10;">
+                <![CDATA[渠道: 
+
+]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="152852795280271"
+            
+            id="1528527952802282" width="19.45" height="5.00" left="47.30" top="42.02"  style="zIndex:7;">
+            <text  
+                style="fontFamily:SimHei;fontSize:10;">
+                <![CDATA[客户: 
+
+]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1528528286956640"
+            
+            id="1528528286958978" width="61.17" height="9.98" left="4.45" top="49.96"  style="zIndex:8;"><barcode type="code128" style="opacity:1;hideText:true;rotation:0"  ratioMode="keepRatio"><![CDATA[<%=_data.distributionNumber%>]]></barcode>
+		</layout>
+		<layout 
+            editor:_for_="15285283069874"
+            
+            id="1528528306988695" width="70.51" height="5.00" left="21.11" top="62.66"  style="zIndex:9;">
+            <text  
+                style="fontFamily:SimHei;fontWeight:bold;fontSize:12;">
+                <![CDATA[<%=_data.distributionNumber%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1528529071517720"
+            
+            id="1528529071517462" width="26.59" height="5.00" left="19.25" top="29.05"  style="zIndex:10;">
+            <text  
+                style="fontFamily:SimHei;fontSize:10;">
+                <![CDATA[<%=_data.contactName%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1528529096804519"
+            
+            id="1528529096805623" width="36.11" height="5.00" left="57.36" top="28.79"  style="zIndex:11;">
+            <text  
+                style="fontFamily:SimHei;fontSize:10;">
+                <![CDATA[<%=_data.phoneNumber%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1528529117236150"
+            
+            id="1528529117236667" width="65.48" height="5.00" left="17.14" top="35.14"  style="zIndex:12;">
+            <text  
+                style="fontFamily:SimHei;fontSize:10;">
+                <![CDATA[ <%=_data.uspsNumber%>
+]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1528529146724332"
+            
+            id="1528529146725976" width="29.76" height="5.00" left="15.82" top="42.01"  style="zIndex:13;">
+            <text  
+                style="fontFamily:SimHei;fontSize:10;">
+                <![CDATA[ <%=_data.channelCodeTl%>]]>
+            </text>
+        
+		</layout>
+		<layout 
+            editor:_for_="1528529162700503"
+            
+            id="1528529162700588" width="38.23" height="5.00" left="57.36" top="41.75"  style="zIndex:14;">
+            <text  
+                style="fontFamily:SimHei;fontSize:10;">
+                <![CDATA[ <%=_data.nickName%>]]>
+            </text>
+        
+		</layout>
+		
+		
+		
+           
+        <table width="96%"  left="2" top="70">  
+		    <tr>
+		        <th  width="20" height="6"> 
+			            <text  
+			                style="fontFamily:SimHei;fontSize:10;align:center;valign:middle;">
+			                <![CDATA[商品条码]]>
+			            </text>
+		         </th>
+		         
+		         <th  width="20" height="6"> 
+		            <text  
+		                style="fontFamily:SimHei;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[货架号]]>
+		            </text>
+		         </th>
+		         
+		          <th  width="10" height="6"> 
+		            <text  
+		                style="fontFamily:SimHei;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[数量]]>
+		            </text>
+		         </th>
+		         
+		          <th  width="20" height="6"> 
+		            <text  
+		                style="fontFamily:SimHei;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[商品编号]]>
+		            </text>
+		         </th>
+		         
+		         <th  width="25" height="6"> 
+		            <text  style="fontFamily:SimHei;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[产品名称]]>
+		            </text>
+		         </th>
+		    </tr>
+
+			
+			 <% for(i=0;i<_data.details.length;i++) {%>
+			  <tr>
+			  
+			    <td style="padding=:2 2; "> 
+			      <text  style="fontFamily:SimHei;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].upcBarcode%>]]>
+		          </text>   
+			    </td> 
+			    <td style="padding=:2 2; "> 
+			      <text  style="fontFamily:SimHei;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].shelfCode%>]]>
+		          </text>   
+			    </td> 
+			    <td style="padding=:2 2; "> 
+			      <text  style="fontFamily:SimHei;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].quantity%>]]>
+		          </text>   
+			    </td> 
+			     <td style="padding=:2 2; "> 
+			      <text  style="fontFamily:SimHei;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].skuCode%>]]>
+		          </text>   
+			    </td> 
+			     <td style="padding=:2 2; "> 
+			      <text  style="fontFamily:SimHei;fontSize:10;align:center;valign:middle;">
+		                <![CDATA[<%=_data.details[i].productName%>]]>
+		          </text>   
+			    </td> 
+			    
+			     </tr>
+            <%}%>
+			      
+			
+		</table>
+		
+		
+		
+</page>

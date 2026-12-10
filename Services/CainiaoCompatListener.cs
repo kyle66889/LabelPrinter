@@ -33,7 +33,6 @@ public sealed class CainiaoCompatListener : IDisposable
     private const int MaxMessageBytes = 4 * 1024 * 1024;
     private const int MaxLoggedCommandChars = 2048;
     private const long MaxImageBytes = 20L * 1024 * 1024;
-    private const long MaxTemplateBytes = 1024 * 1024;
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
@@ -91,7 +90,7 @@ public sealed class CainiaoCompatListener : IDisposable
         _installedPrinters = installedPrinters ?? InstalledPrinters;
         _systemDefaultPrinter = systemDefaultPrinter ?? SystemDefaultPrinter;
         _reportFailure = reportFailure ?? LodopFailureReport.RecordCainiao;
-        _resolver = new CainiaoTaskResolver(fetchText ?? FetchText);
+        _resolver = new CainiaoTaskResolver(fetchText ?? new CainiaoTemplateFetcher(Http, log).Fetch);
         var runner = new CainiaoJobRunner(_resolver, fetchBytes ?? FetchBytes);
 
         _queue = new CainiaoPrintQueue(
@@ -103,7 +102,9 @@ public sealed class CainiaoCompatListener : IDisposable
             reportFailure: _reportFailure,
             storePath: queueStorePath == DefaultQueueStore ? CainiaoPrintQueue.DefaultStorePath : queueStorePath,
             onFinished: OnJobFinished,
-            onRestored: OnJobRestored);
+            onRestored: OnJobRestored,
+            routeA4Separately: () => _config.RouteA4Separately,
+            a4Printer: () => _config.A4PrinterName);
     }
 
     /// <summary>
@@ -141,8 +142,12 @@ public sealed class CainiaoCompatListener : IDisposable
             return;
         }
 
-        // A label that did not print must never block the operator's retry.
-        if (failure is not null)
+        // A label that did not print must never block the operator's retry. A partly printed
+        // task stays registered (its first part is on paper); the failure list's retry carries
+        // only the unprinted documents, which is a different label and is not held back.
+        if (failure is null or CainiaoFailure.PartialPrint)
+            _history.MarkPrinted(task);
+        else
             _history.Forget(task);
         if (task.TaskId is { } id)
             _history.RecordOutcome(id, failure);
@@ -320,10 +325,12 @@ public sealed class CainiaoCompatListener : IDisposable
     /// </summary>
     private EnqueueResult Enqueue(CainiaoPrintTask task, string command)
     {
-        if (!_history.TryRegister(task, out var ago))
+        if (!_history.TryRegister(task, out var ago, out var pending))
         {
-            _log($"魔方 SKIP duplicate: task '{task.TaskId}' — the same label was sent to the printer {ago.TotalSeconds:0}s ago; " +
-                 $"not printing it again (allowed again after {CainiaoPrintHistory.DuplicateWindow.TotalSeconds:0}s).");
+            _log(pending
+                ? $"魔方 SKIP duplicate: task '{task.TaskId}' — the same label is still queued/printing (queued {ago.TotalSeconds:0}s ago); not printing it twice."
+                : $"魔方 SKIP duplicate: task '{task.TaskId}' — the same label was printed {ago.TotalSeconds:0}s ago; " +
+                  $"not printing it again (allowed again {CainiaoPrintHistory.DuplicateWindow.TotalSeconds:0}s after it printed).");
             return EnqueueResult.Duplicate;
         }
 
@@ -340,21 +347,37 @@ public sealed class CainiaoCompatListener : IDisposable
     }
 
     /// <summary>
-    /// The printer this task would print on, or null when it isn't installed on this PC:
-    /// a preview then shows its Print button and a notice instead of claiming "sent".
+    /// Target printer(s) for a resolved task, or null when any required printer isn't installed on
+    /// this PC (so previews never claim "already printed" when a label or A4 sheet would fail).
     /// </summary>
-    private string? PrinterFor(CainiaoPrintTask task)
+    private string? PrinterFor(CainiaoPrintTask task, IReadOnlyList<CainiaoPage> pages)
     {
         var installed = _installedPrinters();
-        var printer = CainiaoPrintQueue.ChoosePrinter(task.Printer, _config.PrinterName, installed);
-        return printer is not null && installed.Any(p => string.Equals(p, printer, StringComparison.OrdinalIgnoreCase))
-            ? printer
-            : null;
+        if (!_config.RouteA4Separately || pages.Count == 0)
+        {
+            var printer = CainiaoPrintQueue.ChoosePrinter(task.Printer, _config.PrinterName, installed);
+            return printer is not null && installed.Any(p => string.Equals(p, printer, StringComparison.OrdinalIgnoreCase))
+                ? printer
+                : null;
+        }
+
+        var targets = new List<string>();
+        foreach (var page in pages)
+        {
+            var printer = CainiaoPrintQueue.ChoosePrinterForPage(
+                task.Printer, page.IsA4, _config.PrinterName, routeA4Separately: true, _config.A4PrinterName, installed);
+            if (printer is null || !installed.Any(p => string.Equals(p, printer, StringComparison.OrdinalIgnoreCase)))
+                return null;
+            if (!targets.Any(t => string.Equals(t, printer, StringComparison.OrdinalIgnoreCase)))
+                targets.Add(printer);
+        }
+
+        return targets.Count == 0 ? null : string.Join(" + ", targets);
     }
 
     internal const string NoPrinterText =
-        "没有找到可用的打印机（没选或已拔掉/卸载），这张没有打印。请在 LabelPrinter 设置里选择魔方打印机后再点打印。" +
-        " / No installed printer — not printed. Pick the 魔方 printer in LabelPrinter settings.";
+        "没有找到可用的打印机（没选或已拔掉/卸载），这张没有打印。请在 LabelPrinter 设置里选择魔方打印机（如开启了 A4 分流，也请检查 A4 打印机）后再点打印。" +
+        " / No installed printer — not printed. Pick the 魔方 printer (and A4 printer if A4 routing is enabled) in LabelPrinter settings.";
 
     private string Preview(CainiaoRequest request, CainiaoPrintTask task, string rawMessage)
     {
@@ -369,12 +392,12 @@ public sealed class CainiaoCompatListener : IDisposable
             var duplicate = false;
             if (_config.PrintPreviews)
             {
-                var printer = PrinterFor(task);
+                var printer = PrinterFor(task, pages);
                 if (printer is null)
                 {
                     warning = NoPrinterText;
                     _log($"魔方 FAIL [{CainiaoFailure.NoPrinter}] preview task '{task.TaskId}' not auto-printed — no printer selected or installed " +
-                         $"(requested '{task.Printer}', configured '{_config.PrinterName}'); showing the Print button.");
+                         $"(requested '{task.Printer}', configured '{_config.PrinterName}', routeA4={_config.RouteA4Separately}, a4='{_config.A4PrinterName}'); showing the Print button.");
                 }
                 else
                 {
@@ -387,7 +410,7 @@ public sealed class CainiaoCompatListener : IDisposable
 
             var id = _previews.Add(pages, realPrint, sentTo, duplicate, warning);
             var url = $"http://localhost:{Port}/preview/{id}";
-            _log($"魔方 preview: task '{task.TaskId}', {task.Documents.Count} page(s) -> {url}" +
+            _log($"魔方 preview: task '{task.TaskId}', {pages.Count} page(s) -> {url}" +
                  (sentTo is not null ? $" (printing on '{sentTo}')" : duplicate ? " (duplicate, not printed)" : ""));
             return CainiaoProtocol.PrintAccepted(request.RequestId, task.TaskId, url);
         }
@@ -558,7 +581,7 @@ public sealed class CainiaoCompatListener : IDisposable
             return (400, ex.Message);
         }
 
-        var printer = PrinterFor(task);
+        var printer = PrinterFor(task, preview.Pages);
         if (printer is null)
             return (409, NoPrinterText);
 
@@ -580,8 +603,8 @@ public sealed class CainiaoCompatListener : IDisposable
     }
 
     internal static readonly string DuplicateText =
-        $"这张面单 {CainiaoPrintHistory.DuplicateWindow.TotalSeconds:0} 秒内已经打印过，没有重复打印。确实要重打，请过 {CainiaoPrintHistory.DuplicateWindow.TotalSeconds:0} 秒再点。" +
-        $" / Already printed within {CainiaoPrintHistory.DuplicateWindow.TotalSeconds:0} s — not printed again.";
+        $"这张面单正在排队打印，或 {CainiaoPrintHistory.DuplicateWindow.TotalSeconds:0} 秒内已经打印过，没有重复打印。确实要重打，请等它打完 {CainiaoPrintHistory.DuplicateWindow.TotalSeconds:0} 秒后再点。" +
+        $" / Still printing or already printed within {CainiaoPrintHistory.DuplicateWindow.TotalSeconds:0} s — not printed again.";
 
     /// <summary>The task id inside a print command (used to look up its outcome).</summary>
     public static string TaskIdOf(string command) =>
@@ -668,27 +691,6 @@ public sealed class CainiaoCompatListener : IDisposable
         {
             return null;
         }
-    }
-
-    /// <summary>Templates are a few KB; refuse anything over 1 MB instead of buffering it.</summary>
-    private static string FetchText(string url)
-    {
-        using var response = Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > MaxTemplateBytes)
-            throw new InvalidOperationException($"Template is larger than {MaxTemplateBytes / 1024} KB.");
-        using var stream = response.Content.ReadAsStream();
-        using var ms = new MemoryStream();
-        var buffer = new byte[8192];
-        int read;
-        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            ms.Write(buffer, 0, read);
-            if (ms.Length > MaxTemplateBytes)
-                throw new InvalidOperationException($"Template is larger than {MaxTemplateBytes / 1024} KB.");
-        }
-
-        return Encoding.UTF8.GetString(ms.ToArray());
     }
 
     private static byte[] FetchBytes(string url)

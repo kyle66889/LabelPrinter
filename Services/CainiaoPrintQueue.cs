@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 namespace LabelPrinter.Services;
 
-public sealed record CainiaoQueuedJob(string Id, string CommandJson);
+public sealed record CainiaoQueuedJob(string Id, string CommandJson) : IJsonListItem;
 
 /// <summary>
 /// FIFO queue for real (preview=false) print commands from 魔方. The WebSocket handler only
@@ -17,6 +17,8 @@ public sealed class CainiaoPrintQueue : IDisposable
     public const int DefaultMaxQueued = 2000;
 
     private readonly Func<string> _configuredPrinter;
+    private readonly Func<bool> _routeA4Separately;
+    private readonly Func<string> _a4Printer;
     private readonly Func<IReadOnlyCollection<string>> _installedPrinters;
     private readonly Func<CainiaoPrintTask, CainiaoPreparedPrint> _prepare;
     private readonly Action<CainiaoPreparedPrint, string> _print;
@@ -55,10 +57,14 @@ public sealed class CainiaoPrintQueue : IDisposable
         int maxQueued = DefaultMaxQueued,
         string? storePath = null,
         Action<string, string?>? onFinished = null,
-        Action<string>? onRestored = null)
+        Action<string>? onRestored = null,
+        Func<bool>? routeA4Separately = null,
+        Func<string>? a4Printer = null)
     {
         _onFinished = onFinished;
         _configuredPrinter = configuredPrinter;
+        _routeA4Separately = routeA4Separately ?? (() => false);
+        _a4Printer = a4Printer ?? (() => "");
         _installedPrinters = installedPrinters;
         _prepare = prepare;
         _print = print;
@@ -67,7 +73,7 @@ public sealed class CainiaoPrintQueue : IDisposable
         _beginJob = beginJob ?? (timeoutMs => Printing.PrintModel.TryBeginJob(timeoutMs));
         _endJob = endJob ?? Printing.PrintModel.EndJob;
         _maxQueued = maxQueued;
-        _store = storePath is null ? null : new JsonListFile<CainiaoQueuedJob>(storePath);
+        _store = storePath is null ? null : new JsonListFile<CainiaoQueuedJob>(storePath, m => _log($"魔方-compat: print queue file: {m}"));
 
         if (_store is not null)
         {
@@ -119,6 +125,31 @@ public sealed class CainiaoPrintQueue : IDisposable
         }
 
         return string.IsNullOrWhiteSpace(configured) ? null : configured;
+    }
+
+    /// <summary>
+    /// Chooses the target printer for a single page. When <paramref name="routeA4Separately"/> is
+    /// enabled and <paramref name="isA4"/> is true, the page always goes to
+    /// <paramref name="configuredA4"/> (which must be installed), whatever printer 魔方 named:
+    /// 魔方's printer field can't tell a thermal printer from an A4 one (it may name the label
+    /// printer, a copy of it, or nothing), so trusting it could put an A4 sheet on label stock.
+    /// Returns null when the A4 printer is missing, so A4 sheets never fall back to thermal.
+    /// </summary>
+    public static string? ChoosePrinterForPage(
+        string? requested,
+        bool isA4,
+        string? configuredThermal,
+        bool routeA4Separately,
+        string? configuredA4,
+        IReadOnlyCollection<string> installed)
+    {
+        if (!routeA4Separately || !isA4)
+            return ChoosePrinter(requested, configuredThermal, installed);
+
+        if (string.IsNullOrWhiteSpace(configuredA4))
+            return null;
+
+        return installed.FirstOrDefault(p => string.Equals(p, configuredA4.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task WorkerLoopAsync()
@@ -193,7 +224,7 @@ public sealed class CainiaoPrintQueue : IDisposable
         if (!_restoredIds.Contains(job.Id) && !_cts.IsCancellationRequested)
             return true;
 
-        if (_store!.Load().Any(j => j.Id == job.Id))
+        if (_store!.Contains(job.Id))
             return true;
 
         QueueJobClaims.Release(job.Id);
@@ -207,7 +238,64 @@ public sealed class CainiaoPrintQueue : IDisposable
         return reason;
     }
 
-    /// <returns>null when printed, otherwise the failure reason (already logged and reported).</returns>
+    /// <summary>
+    /// Some batches of a split task printed, then one failed. Reports only the documents that
+    /// still need printing, so a retry from the failure list never repeats the finished part.
+    /// </summary>
+    private string FailPartial(
+        CainiaoQueuedJob job,
+        CainiaoPrintTask task,
+        IReadOnlyList<CainiaoPreparedPage> allPages,
+        List<(string Printer, List<CainiaoPreparedPage> Pages)> printed,
+        string failedPrinter,
+        string error)
+    {
+        var done = new HashSet<CainiaoPreparedPage>(printed.SelectMany(b => b.Pages), ReferenceEqualityComparer.Instance);
+        var remaining = allPages.Where(p => !done.Contains(p)).Select(p => p.DocumentIndex).ToHashSet();
+        // A document whose pages went to both printers can only be retried whole.
+        var mixed = remaining.Where(d => allPages.Any(p => p.DocumentIndex == d && done.Contains(p))).OrderBy(d => d).ToList();
+
+        var detail =
+            $"already printed: {string.Join("; ", printed.Select(b => $"{b.Pages.Count} page(s) on '{b.Printer}'"))}; " +
+            $"failed on '{failedPrinter}': {error}. Retry prints only document(s) {string.Join(", ", remaining.OrderBy(d => d).Select(d => $"#{d + 1}"))} " +
+            $"of {task.Documents.Count}" +
+            (mixed.Count == 0
+                ? "."
+                : $"; document(s) {string.Join(", ", mixed.Select(d => $"#{d + 1}"))} had pages on both printers and will be printed again in full.");
+
+        var target = task.Documents[remaining.Min()].Contents[0].TemplateUrl;
+        Fail(CainiaoFailure.PartialPrint, target, detail, KeepDocuments(job.CommandJson, remaining));
+
+        // The retry is the original task again (every document still has an unprinted page):
+        // report it to the listener as a plain failure so the duplicate guard forgets the task.
+        // Otherwise a retry within 30 s would be skipped as a duplicate — answered "success",
+        // so the failure list would drop the record and the missing page would never print.
+        return remaining.Count == task.Documents.Count ? CainiaoFailure.PrintFailed : CainiaoFailure.PartialPrint;
+    }
+
+    private static bool IsInstalled(string printer, IReadOnlyCollection<string> installed) =>
+        installed.Any(p => string.Equals(p, printer, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The command with only the task documents whose 0-based index is in <paramref name="keep"/>.</summary>
+    internal static string KeepDocuments(string commandJson, ISet<int> keep)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(commandJson);
+        if (node?["task"]?["documents"] is System.Text.Json.Nodes.JsonArray docs)
+        {
+            for (var i = docs.Count - 1; i >= 0; i--)
+            {
+                if (!keep.Contains(i))
+                    docs.RemoveAt(i);
+            }
+        }
+
+        return node?.ToJsonString() ?? commandJson;
+    }
+
+    /// <returns>
+    /// null when printed, otherwise the failure reason (already logged and reported). A partly
+    /// printed task whose retry must repeat the whole command returns <see cref="CainiaoFailure.PrintFailed"/>.
+    /// </returns>
     private string? ProcessJob(CainiaoQueuedJob job)
     {
         CainiaoPrintTask task;
@@ -221,14 +309,24 @@ public sealed class CainiaoPrintQueue : IDisposable
         }
 
         var target = task.Documents[0].Contents[0].TemplateUrl;
-        var printer = ChoosePrinter(task.Printer, _configuredPrinter(), _installedPrinters());
-        if (printer is null)
-        {
-            return Fail(CainiaoFailure.NoPrinter, target, $"requested='{task.Printer}'", job.CommandJson);
-        }
+        var routeA4 = _routeA4Separately();
+        var configuredThermal = _configuredPrinter();
+        var configuredA4 = _a4Printer();
+        var installed = _installedPrinters();
 
-        if (task.Printer is not null && !string.Equals(task.Printer, printer, StringComparison.OrdinalIgnoreCase))
-            _log($"魔方: printer '{task.Printer}' is not installed here, using '{printer}'.");
+        // Fast-fail before network downloads when A4 routing is off and no printer is configured at all.
+        string? defaultPrinter = null;
+        if (!routeA4)
+        {
+            defaultPrinter = ChoosePrinter(task.Printer, configuredThermal, installed);
+            if (defaultPrinter is null)
+                return Fail(CainiaoFailure.NoPrinter, target, $"requested='{task.Printer}'", job.CommandJson);
+            if (!IsInstalled(defaultPrinter, installed))
+                return Fail(CainiaoFailure.NoPrinter, target, $"printer '{defaultPrinter}' is not installed (unplugged or removed); requested='{task.Printer}'", job.CommandJson);
+
+            if (task.Printer is not null && !string.Equals(task.Printer, defaultPrinter, StringComparison.OrdinalIgnoreCase))
+                _log($"魔方: printer '{task.Printer}' is not installed here, using '{defaultPrinter}'.");
+        }
 
         // Download before taking the printer slot so a slow server never blocks other jobs.
         CainiaoPreparedPrint prepared;
@@ -247,6 +345,36 @@ public sealed class CainiaoPrintQueue : IDisposable
 
         using (prepared)
         {
+            // Group contiguous pages that share a target printer (keeps single-printer jobs in one spooler job
+            // while allowing mixed A4 + thermal tasks to route each page to the right physical printer).
+            var batches = new List<(string Printer, List<CainiaoPreparedPage> Pages)>();
+            if (!routeA4 || prepared.Pages.Count == 0)
+            {
+                var printer = defaultPrinter ?? ChoosePrinter(task.Printer, configuredThermal, installed);
+                if (printer is null || !IsInstalled(printer, installed))
+                    return Fail(CainiaoFailure.NoPrinter, target, $"requested='{task.Printer}', printer '{printer}' not installed", job.CommandJson);
+                batches.Add((printer, new List<CainiaoPreparedPage>(prepared.Pages)));
+            }
+            else
+            {
+                foreach (var page in prepared.Pages)
+                {
+                    var printer = ChoosePrinterForPage(task.Printer, page.Layout.IsA4, configuredThermal, routeA4Separately: true, configuredA4, installed);
+                    // Every target is checked before anything prints, so an unplugged thermal printer
+                    // can't let the A4 sheet out first and then turn the task into a partial print.
+                    if (printer is null || !IsInstalled(printer, installed))
+                    {
+                        var kind = page.Layout.IsA4 ? $"A4 printer '{configuredA4}'" : $"printer '{printer ?? configuredThermal}'";
+                        return Fail(CainiaoFailure.NoPrinter, target, $"requested='{task.Printer}', missing {kind}", job.CommandJson);
+                    }
+
+                    if (batches.Count > 0 && string.Equals(batches[^1].Printer, printer, StringComparison.OrdinalIgnoreCase))
+                        batches[^1].Pages.Add(page);
+                    else
+                        batches.Add((printer, new List<CainiaoPreparedPage> { page }));
+                }
+            }
+
             if (!_beginJob(60_000))
             {
                 return Fail(CainiaoFailure.BusyTimeout, target, "printer slot busy 60s", job.CommandJson);
@@ -254,8 +382,30 @@ public sealed class CainiaoPrintQueue : IDisposable
 
             try
             {
-                _print(prepared, printer);
-                _log($"魔方 OK: printed {task.Documents.Count} page(s) of task '{task.TaskId}' to {printer}.");
+                if (batches.Count == 1)
+                {
+                    _print(prepared, batches[0].Printer);
+                    _log($"魔方 OK: printed {Math.Max(prepared.Pages.Count, task.Documents.Count)} page(s) of task '{task.TaskId}' to {batches[0].Printer}.");
+                }
+                else
+                {
+                    var printed = new List<(string Printer, List<CainiaoPreparedPage> Pages)>();
+                    foreach (var (printer, batchPages) in batches)
+                    {
+                        try
+                        {
+                            // Outer 'using (prepared)' owns and disposes the bitmaps in batchPages.
+                            _print(new CainiaoPreparedPrint(batchPages), printer);
+                        }
+                        catch (Exception ex) when (printed.Count > 0)
+                        {
+                            return FailPartial(job, task, prepared.Pages, printed, printer, ex.Message);
+                        }
+
+                        printed.Add((printer, batchPages));
+                        _log($"魔方 OK: printed {batchPages.Count} page(s) of task '{task.TaskId}' to {printer}.");
+                    }
+                }
                 return null;
             }
             catch (Exception ex)

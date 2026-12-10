@@ -77,8 +77,11 @@ public sealed class CainiaoPreviewStore
         sb.Append(".bar{position:sticky;top:0;z-index:1;padding:10px 16px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.3);font-size:15px;text-align:center}");
         sb.Append(".bar.ok{background:#e6f4ea;color:#1e6b34}.bar.err{background:#fce8e6;color:#a50e0e}.bar.warn{background:#fef7e0;color:#7a4f01}");
         sb.Append(".bar button{font-size:15px;padding:6px 22px;margin-left:12px;cursor:pointer}");
-        sb.Append(".page{position:relative;overflow:hidden;background:#fff;margin:12px auto;page-break-after:always}");
-        sb.Append(".page img{position:absolute}");
+        sb.Append(".page{position:relative;overflow:hidden;background:#fff;margin:12px auto;page-break-after:always;color:#000}");
+        sb.Append(".page img,.page .el{position:absolute;box-sizing:border-box}");
+        sb.Append(".page .txt{display:flex;overflow:visible;white-space:pre-wrap;line-height:1.2}");
+        sb.Append(".page table.cpml{position:absolute;border-collapse:collapse;table-layout:fixed}");
+        sb.Append(".page table.cpml th,.page table.cpml td{border:0.25mm solid #000;word-break:break-word;font-weight:normal}");
         sb.Append("@media print{html,body{background:none}.bar{display:none}.page{margin:0}}");
         sb.Append("</style></head><body>");
 
@@ -111,6 +114,78 @@ public sealed class CainiaoPreviewStore
                 sb.Append($"width:{Mm(img.WidthMm)};height:{Mm(img.HeightMm)}\">");
             }
 
+            foreach (var line in page.LineItems)
+            {
+                var dx = line.EndXMm - line.StartXMm;
+                var dy = line.EndYMm - line.StartYMm;
+                var len = Math.Sqrt(dx * dx + dy * dy);
+                var angle = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+                var strokeMm = Math.Max(0.2, line.LineWidthPx * (25.4 / 96.0));
+                sb.Append($"<div class=\"el\" style=\"left:{Mm(line.StartXMm)};top:{Mm(line.StartYMm)};width:{Mm(len)};")
+                  .Append($"height:0;border-top:{Mm(strokeMm)} {WebUtility.HtmlEncode(line.LineType)} {WebUtility.HtmlEncode(line.Color)};")
+                  .Append($"transform-origin:0 0;transform:rotate({angle.ToString("0.##", CultureInfo.InvariantCulture)}deg)\"></div>");
+            }
+
+            foreach (var table in page.TableItems)
+            {
+                sb.Append($"<table class=\"cpml\" style=\"left:{Mm(table.LeftMm)};top:{Mm(table.TopMm)};width:{Mm(table.WidthMm)}\">");
+                if (table.ColumnWidthsMm.Count > 0)
+                {
+                    sb.Append("<colgroup>");
+                    foreach (var cw in table.ColumnWidthsMm)
+                        sb.Append($"<col style=\"width:{Mm(cw)}\">");
+                    sb.Append("</colgroup>");
+                }
+
+                foreach (var row in table.Rows)
+                {
+                    sb.Append("<tr>");
+                    var tag = row.IsHeader ? "th" : "td";
+                    for (var c = 0; c < table.ColumnWidthsMm.Count; c++)
+                    {
+                        var cell = c < row.Cells.Count ? row.Cells[c] : null;
+                        sb.Append($"<{tag} style=\"");
+                        if (row.MinHeightMm is { } mh)
+                            sb.Append($"height:{Mm(mh)};");
+                        if (cell is not null)
+                        {
+                            sb.Append($"padding:{Mm(cell.PadYMm)} {Mm(cell.PadXMm)};");
+                            AppendTextCss(sb, cell.Style);
+                            sb.Append($"text-align:{cell.Style.Align};vertical-align:{cell.Style.VAlign};");
+                        }
+                        sb.Append("\">");
+                        if (cell is not null)
+                            sb.Append(WebUtility.HtmlEncode(cell.Text));
+                        sb.Append($"</{tag}>");
+                    }
+                    sb.Append("</tr>");
+                }
+
+                sb.Append("</table>");
+            }
+
+            foreach (var bc in page.BarcodeItems)
+            {
+                var svg = Code128Encoder.BuildSvg(bc.Value, bc.HideText);
+                if (svg.Length == 0) continue;
+                var rot = Math.Abs(bc.Rotation) > 0.01
+                    ? $"transform:rotate({bc.Rotation.ToString("0.##", CultureInfo.InvariantCulture)}deg);"
+                    : "";
+                sb.Append($"<div class=\"el\" style=\"left:{Mm(bc.LeftMm)};top:{Mm(bc.TopMm)};width:{Mm(bc.WidthMm)};height:{Mm(bc.HeightMm)};{rot}\">")
+                  .Append(svg)
+                  .Append("</div>");
+            }
+
+            foreach (var txt in page.TextItems)
+            {
+                var justify = txt.Style.Align switch { "center" => "center", "right" => "flex-end", _ => "flex-start" };
+                var alignItems = txt.Style.VAlign switch { "middle" or "center" => "center", "bottom" => "flex-end", _ => "flex-start" };
+                sb.Append($"<div class=\"el txt\" style=\"left:{Mm(txt.LeftMm)};top:{Mm(txt.TopMm)};width:{Mm(txt.WidthMm)};height:{Mm(txt.HeightMm)};")
+                  .Append($"justify-content:{justify};align-items:{alignItems};text-align:{txt.Style.Align};");
+                AppendTextCss(sb, txt.Style);
+                sb.Append("\">").Append(WebUtility.HtmlEncode(txt.Text)).Append("</div>");
+            }
+
             sb.Append("</div>");
         }
 
@@ -135,5 +210,17 @@ public sealed class CainiaoPreviewStore
 
         sb.Append("</body></html>");
         return sb.ToString();
+    }
+
+    private static void AppendTextCss(StringBuilder sb, CainiaoTextStyle style)
+    {
+        var fam = style.FontFamily switch
+        {
+            "黑体" or "SimHei" => "SimHei,'Microsoft YaHei',sans-serif",
+            _ => $"{WebUtility.HtmlEncode(style.FontFamily)},'Microsoft YaHei',sans-serif"
+        };
+        sb.Append($"font-family:{fam};font-size:{style.FontSizePt.ToString("0.##", CultureInfo.InvariantCulture)}pt;");
+        if (style.Bold)
+            sb.Append("font-weight:bold;");
     }
 }

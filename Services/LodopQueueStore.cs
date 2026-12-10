@@ -1,6 +1,6 @@
 namespace LabelPrinter.Services;
 
-public sealed record LodopQueuedJob(string Id, string PdfUrl, int Port);
+public sealed record LodopQueuedJob(string Id, string PdfUrl, int Port) : IJsonListItem;
 
 /// <summary>
 /// Durable FIFO list of Lodop print jobs under logs/lodop-print-queue.json so a
